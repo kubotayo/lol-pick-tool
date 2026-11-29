@@ -165,8 +165,11 @@ describe('RiotClient', () => {
   });
 
   // API-02
-  it('429 が1回（Retry-After なし）なら、1秒待って再試行し、成功する。前のリクエストからは 1.2秒あける', async () => {
-    const { calls } = stubFetch([429]);
+  // 429 の応答の上限を 500回/10秒（間隔 20ミリ秒）にして、再試行の待ちが間隔に隠れないようにする
+  const FAST = { 'x-app-rate-limit': '500:10' };
+
+  it('429 が1回（Retry-After なし）なら、1秒待って再試行し、成功する', async () => {
+    const { calls } = stubFetch([{ status: 429, headers: FAST }]);
     const client = new RiotClient('jp1');
 
     const done = client.getMatch('JP1_1');
@@ -174,12 +177,24 @@ describe('RiotClient', () => {
 
     await expect(done).resolves.toEqual({});
     expect(calls).toHaveLength(2);
-    expect(gaps(calls)).toEqual([1200]); // 再試行の待ち 1秒より、リクエスト間隔 1.2秒のほうが長い
+    expect(gaps(calls)).toEqual([1000]);
+  });
+
+  // API-02（間隔のほうが長いとき）
+  it('再試行の待ち（1秒）より間隔（1.2秒）のほうが長いときは、前のリクエストから 1.2秒あけて再試行する', async () => {
+    const { calls } = stubFetch([429]);
+    const client = new RiotClient('jp1');
+
+    const done = client.getMatch('JP1_1');
+    await vi.runAllTimersAsync();
+
+    await expect(done).resolves.toEqual({});
+    expect(gaps(calls)).toEqual([1200]);
   });
 
   // API-03
   it('429 が4回（Retry-After なし）なら、1・2・4・8秒待って再試行し、成功する', async () => {
-    const { calls } = stubFetch([429, 429, 429, 429]);
+    const { calls } = stubFetch([429, 429, 429, 429].map(status => ({ status, headers: FAST })));
     const client = new RiotClient('jp1');
 
     const done = client.getMatch('JP1_1');
@@ -187,7 +202,7 @@ describe('RiotClient', () => {
 
     await expect(done).resolves.toEqual({});
     expect(calls).toHaveLength(5);
-    expect(gaps(calls)).toEqual([1200, 2000, 4000, 8000]); // 1回目は、待ち 1秒よりリクエスト間隔 1.2秒のほうが長い
+    expect(gaps(calls)).toEqual([1000, 2000, 4000, 8000]);
   });
 
   // API-04
@@ -373,7 +388,7 @@ describe('RiotClient', () => {
     ['形が違う', 'abc'],
     ['回数が 0', '0:10'],
     ['秒数が 0', '100:0'],
-    ['一部だけ形が違う', '500:10,x'],
+    ['一部だけ形が違う（読める部分は前の上限と違う 100回/10秒）', '100:10,x'],
   ])('上限のヘッダーが読めない（%s）ときは、前に読んだ上限のまま使う', async (_label, broken) => {
     const { calls } = stubFetch([
       { status: 200, headers: { 'x-app-rate-limit': '500:10' } },
@@ -416,15 +431,15 @@ describe('RiotClient', () => {
   });
 
   // API-18
-  it('Retry-After が読めない 429 は、指数バックオフで待つ（2回目は 2秒）', async () => {
-    const { calls } = stubFetch([{ status: 429, headers: { 'retry-after': 'soon' } }, 429]);
+  it('Retry-After が読めない 429 は、指数バックオフで待つ（1秒・2秒）', async () => {
+    const { calls } = stubFetch([{ status: 429, headers: { ...FAST, 'retry-after': 'soon' } }, { status: 429, headers: FAST }]);
     const client = new RiotClient('jp1');
 
     const done = client.getMatch('JP1_1');
     await vi.runAllTimersAsync();
 
     await expect(done).resolves.toEqual({});
-    expect(gaps(calls)).toEqual([1200, 2000]);
+    expect(gaps(calls)).toEqual([1000, 2000]);
   });
 
   // API-18（読み取り）

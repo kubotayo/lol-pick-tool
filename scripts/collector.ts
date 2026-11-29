@@ -158,9 +158,10 @@ export async function collectMatches(source: MatchSource, options: CollectOption
         requestStats.otherPatchStops++;
         // 古いパッチの試合なら、作られた時刻まで絞り込みを進める（新しいパッチの試合・比べられないパッチでは進めない。
         // 進めると、その前に作られた対象パッチの試合まで外してしまうため）
+        // 作られた時刻が正の数でない・今より後（壊れた値）のときも進めない。今より後の時刻で絞ると、残りの一覧がすべて空になるため
         const order = comparePatches(matchPatch, patch);
         const createdAt = Math.floor(match.info.gameCreation / 1000);
-        if (order !== null && order < 0 && Number.isFinite(createdAt) && createdAt > 0) {
+        if (order !== null && order < 0 && Number.isFinite(createdAt) && createdAt > 0 && createdAt <= Date.now() / 1000) {
           matchIdsStartTime = Math.max(matchIdsStartTime ?? 0, createdAt);
         }
         s.matches.length = 0;
