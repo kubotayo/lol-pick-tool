@@ -67,9 +67,10 @@
   <h1>バッチテスト仕様書</h1>
   <div class="meta-grid">
     <div class="meta-item"><div class="label">作成日</div><div class="value">2026-11-04</div></div>
-    <div class="meta-item"><div class="label">バージョン</div><div class="value">1.7.3</div></div>
+    <div class="meta-item"><div class="label">バージョン</div><div class="value">1.7.4</div></div>
     <div class="meta-item"><div class="label">対象</div><div class="value">データ収集バッチ（scripts/・DB関数 apply_batch_result・archive_old_patches・collect-daily.yml）</div></div>
     <div class="meta-item"><div class="label">根拠とする設計書</div><div class="value">01 v1.10.0 / 02 v1.12.0 / 04 v1.9.0</div></div>
+    <div class="meta-item"><div class="label">更新内容 (1.7.4)</div><div class="value">2026-11-29 2.5 に A-10〜A-12 を追加（07 のブラウザテストのレビューで、同じ型の指摘がくり返し出たため。ユーザーの判断）。既存の項目は変えていない（A-10〜A-12 で見直してはいない）</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.7.3)</div><div class="value">2026-11-27 根拠を 02 v1.12.0 に（02 の変更は「利用者のブラウザ」の追加と画面の表示で、バッチのテスト項目に影響はない）</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.7.2)</div><div class="value">2026-11-27 根拠を 01 v1.10.0 に（01 の変更は画面の FR-08 の追加で、バッチのテスト項目に影響はない。FR-08 のテストは 07）</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.7.1)</div><div class="value">2026-11-24 LOOP-19 の実際のログでの判定に、対象の run の決め方・コマンド・条件を満たさないときの扱いを追加。次の run の既処理済み試合との比較は外した（パッチの変更・手動実行・失敗で比べる run が決まらないため。DB への書き込みは LOOP-16・ST-10 で確かめる）</div></div>
@@ -151,6 +152,9 @@
       <tr><td>A-7</td><td><b>自動テストで確かめる範囲が一部だけなら、その範囲を書く。</b>残りをどこで確かめるか（または確かめていないこと）も書く</td></tr>
       <tr><td>A-8</td><td><b>項目どうしの依存は前提に書く。</b>前の項目で作ったデータを使う場合は、その項目IDとデータを書く</td></tr>
       <tr><td>A-9</td><td><b>近似値と比べる場合は、許容差を数値で書く。</b>「≒」「差が大きい場合」だけにしない</td></tr>
+      <tr><td>A-10</td><td><b>テストで選ぶ値・入れる値は、既定値や初めの状態と違う値にする。</b>同じ値だと、何も起きなくても（保存していない・反映していない）合格するため。同じ値を使うしかないときは、別の値（保存値など）で見分け、そのことを書く</td></tr>
+      <tr><td>A-11</td><td><b>確かめられないときは、不合格の向きにする。</b>値を取れない（<code>null</code>・例外・0件・項目が実行されなかった）ときに、合格と同じ値に置き換えない。前提の確認も同じ</td></tr>
+      <tr><td>A-12</td><td><b>画面の値は、利用者に見えている要素だけから読む。</b>画面を移った後に、隠れた前の画面が DOM に残ることがあり、その値を読むと、移った先が違っていても合格するため</td></tr>
       <tr><td>B-1</td><td><b>テストは期待結果の要素を1つずつ判定する。</b>「何かエラーが出たか」で済ませない（エラーの種類・メッセージ・回数・前後の値をそれぞれ確かめる）</td></tr>
       <tr><td>B-2</td><td><b>判定を書いたら、わざと失敗させて NG になることを確かめる。</b>例: 権限エラーの項目を権限のある鍵で実行する、期待するエラーとは別の原因で失敗させる。合格してしまったら判定が甘い。対象は、自動テストと <code>it:db</code> で判定するエラー・権限・取り消しの項目（ST・OT は本番に近い環境で状態を作りにくいため、手順の中で期待と違う状態にならないかを見る）</td></tr>
     </table>
