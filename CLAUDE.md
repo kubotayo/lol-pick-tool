@@ -75,7 +75,7 @@ work-log/
 
 このプロジェクトでは、迷った判断をユーザーに聞かずに仮決めして進む（`software-factory` スキルの仮決めを認める）。人は PR でまとめて確認する。PR を作らない作業では、終わりの報告で未確定事項を伝える。
 
-- **未確定事項**: 仮決めは `docs/factory/<ブランチの短い名前>/open-items.md` に残し、PR の本文に表を写す。書き方は `software-factory` スキルの「未確定事項の書き方」に従う。`software-factory` を使わない作業でも同じ
+- **未確定事項**: 仮決めは `docs/factory/<ブランチの短い名前>/open-items.md` に残す。PR の本文には、件数と、仮決めのままのもの・人の作業が要るものだけを書き、表の全体は `open-items.md` へのリンクにする。書き方は `software-factory` スキルの「未確定事項の書き方」に従う。`software-factory` を使わない作業でも同じ
 - **設計書の「未決事項」との使い分け**: 仮決めして実装まで進めたものは未確定事項に書く。決めておらず、実装もしていないものは、今までどおり設計書の「未決事項」に書く。未確定事項が確定したら、決まった内容を設計書に反映する
 - **自動で進めない操作**: 次は自動で進めない。必要になったら未確定事項に「人の作業が要る」と書く。`software-factory` スキルの「してはいけないこと」は、スキルを使わない作業でも守る
   - 本番の DB への操作（マイグレーションの適用、Supabase MCP での書き込み、本番のキーが入った `.env.local` での `npm run collect`、`gh workflow run` での収集の手動実行を含む）
@@ -85,7 +85,7 @@ work-log/
 - **レビューの指摘**: `reviewer` の指摘のうち、仕様や方針の判断が要るものは、直さずに未確定事項に残し、報告でユーザーに伝える（`pr-review` スキルの 3）
 - **ナレッジ**: `docs/knowledge/` は設計書ではない。仕様の正は設計書（HTML）で、ナレッジには、設計書に書かない前提・用語・過去の意思決定を書く
 - **PR のベース**: `development`
-- **プレビュー**: GitHub と Vercel が連携していて、push でプレビューが作られる。Web サイトは非公開（Vercel Authentication）なので、プレビューの動作は `vercel curl` で確かめる
+- **プレビュー**: GitHub と Vercel が連携していて、push でプレビューが作られる。Web サイトは非公開（Vercel Authentication）なので、プレビューの動作は `vercel curl` で確かめる。人が手動でテストする URL は、ブランチごとの固定の URL（`vercel inspect <デプロイの url>` の Aliases）を PR の本文に書く
 - **テスト仕様書**: バッチ以外のテスト仕様書は `docs/NN_名前-test-spec.html` に作る（`.claude/rules/test-spec.md` が読み込まれる名前にする）
 
 ---
