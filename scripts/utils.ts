@@ -31,8 +31,24 @@ export function normalizePatch(gameVersion: string): string {
 }
 
 /**
+ * パッチ番号（"16.23" の形）を比べる。a が b より古ければ負、同じなら 0、新しければ正を返す
+ * どちらかが「数字.数字」の形でなければ null を返す（古い・新しいを決められない）
+ */
+export function comparePatches(a: string, b: string): number | null {
+  const pa = parsePatch(a);
+  const pb = parsePatch(b);
+  if (!pa || !pb) return null;
+  return pa.major !== pb.major ? pa.major - pb.major : pa.minor - pb.minor;
+}
+
+function parsePatch(patch: string): { major: number; minor: number } | null {
+  const matched = /^(\d+)\.(\d+)$/.exec(patch);
+  return matched ? { major: Number(matched[1]), minor: Number(matched[2]) } : null;
+}
+
+/**
  * 指定ミリ秒だけ待機する
- * Riot API のレート制限（100 req/2分 = 1.2秒/req）に合わせるため使用する
+ * Riot API のレート制限に合わせた待ちと、429 の再試行の待ちに使用する
  */
 export function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -53,7 +69,8 @@ export function normalizeItemIds(items: number[]): string {
 
 /** HTTP のエラー応答。判定をメッセージの文字列ではなくステータスコードで行うために使う */
 export class HttpError extends Error {
-  constructor(message: string, readonly status: number) {
+  // retryAfterSeconds は、応答の Retry-After（待つ秒数）。ないときは null
+  constructor(message: string, readonly status: number, readonly retryAfterSeconds: number | null = null) {
     super(message);
     this.name = 'HttpError';
   }

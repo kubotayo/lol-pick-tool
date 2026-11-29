@@ -17,3 +17,11 @@
 
 - API の応答には `stale-while-revalidate` が付いている（`lib/api.ts`）。ブラウザで読み込み直すと、画面からの呼び出し1回に加えて、ブラウザがキャッシュの再検証のリクエストを足すので、DevTools の Network では同じ URL が2行になる。回数を数えるときは「Disable cache」をオンにする
 - `next dev`・`next build` は、Next.js に既知の脆弱性があるバージョンのとき、アップグレードの案内を表示して1回目が止まることがある（もう一度流すと動く）。`next dev` は `AGENTS.md` を作るが、コミットしない
+
+## Riot API の動き（実測）
+
+- レート制限の上限は、応答ヘッダーで分かる。`X-App-Rate-Limit`（キー全体）と `X-Method-Rate-Limit`（API ごと）で、形は「回数:秒数」のカンマ区切り。使用回数は `X-App-Rate-Limit-Count`・`X-Method-Rate-Limit-Count`（2026-11-29 に確認）
+- Personal Key のキー全体の上限は `100:120,20:1`。この上限は、接続先のホスト（`jp1`・`asia`）ごとに別々に数えられる（`jp1` に送った直後の `asia` の使用回数が 1 から始まった）
+- Developer Portal のアプリのページに出る「Rate Limits」は API ごとの上限で、キー全体の上限は載っていない（試合の API は 10秒に 2,000回と大きいが、Personal Key ではキー全体の上限のほうが先に効く）
+- 試合ID一覧（MATCH-V5 の `by-puuid/{puuid}/ids`）の `startTime`（エポック秒）は、試合の**終了時刻**と比べられる。終了の1秒後を渡すと返り、5秒後を渡すと返らなかった。作成・開始の時刻とは比べていない（2026-11-29 に、実際の試合1つで確認）
+- バッチでの使い方は 02 の「Riot API」と、データ収集フローのステップ5

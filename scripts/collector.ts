@@ -1,13 +1,14 @@
 // スノーボールで試合を集めて集計するメインループ
 // Riot API と終了条件は引数で受け取る（テストで偽物に差し替えられるようにするため）
 import { createAggregationResult, aggregateMatch, type AggregationResult } from './aggregator';
-import { normalizePatch, type StopReason } from './utils';
+import { comparePatches, normalizePatch, type StopReason } from './utils';
 import { averageMatchPoints, rankTiersForPoints, pickNextTier, type CollectTier } from './rank';
 import type { Roster } from './roster';
 import type { MatchDto } from './types';
 
 export interface MatchSource {
-  getMatchIds(puuid: string, count: number): Promise<string[]>;
+  // startTime（エポック秒）を渡すと、その時刻より後に終わった試合だけを返す。null なら絞らない
+  getMatchIds(puuid: string, count: number, startTime: number | null): Promise<string[]>;
   getMatch(matchId: string): Promise<MatchDto>;
 }
 
@@ -36,6 +37,7 @@ export interface CollectResult {
   collected:      Record<CollectTier, number>;   // 収集元のランクごとの試合数
   rankTierCounts: Record<string, number>;        // ランク帯ごとの加算試合数
   requestStats:   RequestStats;                  // メインループの Riot API の呼び出しの内訳
+  matchIdsStartTime: number | null;              // 終了時に試合ID一覧を絞っていた時刻（エポック秒）。絞っていなければ null
 }
 
 // メインループの Riot API の呼び出しの内訳。どこにリクエストを使ったかをログで確かめるため
@@ -72,6 +74,10 @@ export async function collectMatches(source: MatchSource, options: CollectOption
   let aggregation = createAggregationResult();
   const matchIds: string[] = [];
   let pendingIds: string[] = []; // まだ書き込んでいない試合ID（aggregation に入っている分）
+  // 試合ID一覧を絞る時刻（エポック秒）。これまでに見た「対象より古いパッチの試合」のうち、最も新しいものが作られた時刻
+  // これより前に作られた試合はすべて古いパッチなので、一覧から外して、試合詳細の取得を無駄にしない（02 ステップ5）
+  // 実行のたびに null から始め、古いパッチの試合を見るたびに進める（DB には持たない）
+  let matchIdsStartTime: number | null = null;
   const write = async (): Promise<void> => {
     if (!options.onWrite || pendingIds.length === 0) return;
     await options.onWrite(aggregation, pendingIds);
@@ -123,7 +129,7 @@ export async function collectMatches(source: MatchSource, options: CollectOption
       const puuid = s.players.shift()!;
       requestStats.matchIdCalls++;
       try {
-        const ids = await source.getMatchIds(puuid, options.matchesPerPlayer);
+        const ids = await source.getMatchIds(puuid, options.matchesPerPlayer, matchIdsStartTime);
         for (const id of ids) {
           if (!processedIds.has(id) && !queuedMatchIds.has(id)) {
             queuedMatchIds.add(id);
@@ -147,8 +153,16 @@ export async function collectMatches(source: MatchSource, options: CollectOption
       // 試合IDは新しい順なので、古いパッチの試合が出たらこのプレイヤーの残りも古い。残りは取りに行かない
       // 対象より新しいパッチの試合でも同じく打ち切る（この場合は、残りに対象パッチの試合があっても取らない）
       // （休止中のプレイヤーで20試合分のリクエストを無駄にし、そのランクが選ばれ続けるのを防ぐ）
-      if (normalizePatch(match.info.gameVersion) !== patch) {
+      const matchPatch = normalizePatch(match.info.gameVersion);
+      if (matchPatch !== patch) {
         requestStats.otherPatchStops++;
+        // 古いパッチの試合なら、作られた時刻まで絞り込みを進める（新しいパッチの試合・比べられないパッチでは進めない。
+        // 進めると、その前に作られた対象パッチの試合まで外してしまうため）
+        const order = comparePatches(matchPatch, patch);
+        const createdAt = Math.floor(match.info.gameCreation / 1000);
+        if (order !== null && order < 0 && Number.isFinite(createdAt) && createdAt > 0) {
+          matchIdsStartTime = Math.max(matchIdsStartTime ?? 0, createdAt);
+        }
         s.matches.length = 0;
         continue;
       }
@@ -199,7 +213,7 @@ export async function collectMatches(source: MatchSource, options: CollectOption
   }
 
   await write();
-  return { aggregation, matchIds, stopReason, collected: collected(), rankTierCounts, requestStats };
+  return { aggregation, matchIds, stopReason, collected: collected(), rankTierCounts, requestStats, matchIdsStartTime };
 }
 
 /** リクエストの内訳をログの1行にする。集計した試合が0件なら「1試合あたり」は - にする */
@@ -209,6 +223,12 @@ export function formatRequestStats(stats: RequestStats, totalMatches: number): s
     + ` / 試合詳細 ${stats.matchCalls}回（集計 ${totalMatches} / 対象外パッチで打ち切り ${stats.otherPatchStops}`
     + ` / リメイク ${stats.earlySurrenders} / 勝者が1チームでない ${stats.invalidResults} / 失敗 ${stats.matchFailures}）`
     + ` / 1試合あたり ${perMatch}回`;
+}
+
+/** 試合ID一覧を絞っていた時刻をログの文字にする。絞っていなければ「なし」 */
+export function formatMatchIdsStartTime(startTime: number | null): string {
+  if (startTime === null) return 'なし（古いパッチの試合を見なかった）';
+  return `${new Date(startTime * 1000).toISOString()} より後に終わった試合だけ`;
 }
 
 /** 勝った参加者がちょうど5人で、全員が同じチームなら true */

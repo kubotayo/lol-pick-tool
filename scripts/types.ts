@@ -18,6 +18,7 @@ export interface MatchMetadataDto {
 
 export interface MatchInfoDto {
   gameVersion:  string;        // 例: "14.21.619.9898"
+  gameCreation: number;        // 試合が作られた時刻（エポックミリ秒）。開始・終了より前
   participants: ParticipantDto[];
 }
 
