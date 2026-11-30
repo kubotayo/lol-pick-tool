@@ -194,18 +194,17 @@
         <text x="860" y="435" text-anchor="middle" font-size="10" fill="#aaa">アイテムビルド統計</text>
 
         <!-- collection_logs table -->
-        <rect x="750" y="20" width="220" height="167" rx="6" fill="white" stroke="#e74c3c" stroke-width="2"/>
+        <rect x="750" y="20" width="220" height="150" rx="6" fill="white" stroke="#e74c3c" stroke-width="2"/>
         <rect x="750" y="20" width="220" height="32" rx="6" fill="#e74c3c"/>
         <rect x="750" y="38" width="220" height="14" rx="0" fill="#e74c3c"/>
         <text x="860" y="42" text-anchor="middle" font-size="13" fill="white" font-weight="700">collection_logs</text>
         <text x="765" y="72" font-size="11" fill="#922b21" font-weight="600">🔑 id (serial)</text>
         <text x="765" y="90" font-size="11" fill="#555">patch / region / rank_tier</text>
-        <text x="765" y="107" font-size="11" fill="#555">status</text>
+        <text x="765" y="107" font-size="11" fill="#555">status / match_ids_start_time</text>
         <text x="765" y="124" font-size="11" fill="#555">matches_collected</text>
         <text x="765" y="141" font-size="11" fill="#555">started_at / completed_at</text>
         <text x="765" y="158" font-size="11" fill="#555">error_message</text>
-        <text x="765" y="175" font-size="11" fill="#555">match_ids_start_time</text>
-        <text x="860" y="195" text-anchor="middle" font-size="10" fill="#aaa">バッチ実行ログ</text>
+        <text x="860" y="178" text-anchor="middle" font-size="10" fill="#aaa">バッチ実行ログ</text>
 
         <!-- FK: champion_stats → champions -->
         <line x1="240" y1="270" x2="378" y2="120" stroke="#c89b3c" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arr-fk)"/>
@@ -382,7 +381,7 @@
             <tr><td class="col-name">started_at</td><td class="col-type">TIMESTAMPTZ</td><td><div class="col-constraint"><span class="tag tag-nn">NN</span></div></td><td>ジョブ開始時刻</td></tr>
             <tr><td class="col-name">completed_at</td><td class="col-type">TIMESTAMPTZ</td><td></td><td>ジョブ終了時刻。完了・失敗のどちらでも記録する（失敗までの所要時間を見るため）。実行中は NULL。<br>（v1.6.0 で変更。旧仕様は「失敗時は NULL」だったが、実装は失敗時も記録しており、所要時間がわかる方が調査に役立つため実装に合わせた）</td></tr>
             <tr><td class="col-name">error_message</td><td class="col-type">TEXT</td><td></td><td>エラー内容（失敗時のみ記録）</td></tr>
-            <tr><td class="col-name">match_ids_start_time</td><td class="col-type">TIMESTAMPTZ</td><td></td><td>その実行が終わった時点の「試合ID一覧を絞る時刻」（02 ステップ5。対象より古いパッチの試合のうち、最も新しく作られたものの作成時刻）。完了した実行で、時刻があるときだけ記録する。それ以外（古いパッチの試合を見ておらず、前回までの時刻もない実行・失敗した実行・この列を足す前の行）は NULL。同じ patch・region の行のうち最も新しい値を、次の実行が初めの値として読む</td></tr>
+            <tr><td class="col-name">match_ids_start_time</td><td class="col-type">TIMESTAMPTZ</td><td></td><td>その実行が終わった時点の「試合ID一覧を絞る時刻」（02 ステップ5。対象より古いパッチの試合のうち、最も新しく作られたものの作成時刻）。メインループを終えた実行で、時刻があるときだけ記録する（終了の記録〔status など〕より前に、別の更新で書く）。それ以外（古いパッチの試合を見ておらず、前回までの時刻もない実行・失敗した実行・この列を足す前の行）は NULL。同じ patch・region の行のうち最も新しい値を、次の実行が初めの値として読む</td></tr>
           </tbody>
         </table>
         <div class="enum-section">
@@ -614,7 +613,7 @@
 <span class="sql-comment">-- collection_logs.rank_tier に収集対象ランクの設定を残すため型を広げる（v1.5.0）</span>
 <span class="sql-kw">ALTER TABLE</span> collection_logs <span class="sql-kw">ALTER COLUMN</span> rank_tier <span class="sql-kw">TYPE</span> <span class="sql-type">TEXT</span>;
 
-<span class="sql-comment">-- collection_logs に、試合ID一覧を絞る時刻を足す（007 マイグレーション）</span>
+<span class="sql-comment">-- collection_logs に、試合ID一覧を絞る時刻を足す（007 マイグレーション。2026-11-30 の時点で、本番には未適用）</span>
 <span class="sql-kw">ALTER TABLE</span> collection_logs <span class="sql-kw">ADD COLUMN IF NOT EXISTS</span> match_ids_start_time <span class="sql-type">TIMESTAMPTZ</span>;</pre>
     </div>
   </div>

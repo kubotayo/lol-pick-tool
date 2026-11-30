@@ -115,6 +115,14 @@ export function parsePositiveInt(name: string, value: string | undefined, defaul
   return n;
 }
 
+/**
+ * プラットフォーム（"jp1"）から、試合詳細の info.platformId と比べる値（"JP1"）を作る
+ * Riot の platformId は、ホスト名のプラットフォームを大文字にしたもの（JP の試合で 2026-11-30 に確認。ほかのサーバーは未確認）
+ */
+export function toPlatformId(platform: string): string {
+  return platform.toUpperCase();
+}
+
 export type StopReason = 'time_limit' | 'match_limit';
 
 /**

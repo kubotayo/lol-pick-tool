@@ -9,6 +9,7 @@ import {
   getStopReason,
   HttpError,
   comparePatches,
+  toPlatformId,
 } from './utils';
 
 // -------------------------------------------------------
@@ -254,5 +255,15 @@ describe('HttpError', () => {
   it('Retry-After の秒数を持つ。渡さなければ null', () => {
     expect(new HttpError('x', 429, 30).retryAfterSeconds).toBe(30);
     expect(new HttpError('x', 429).retryAfterSeconds).toBeNull();
+  });
+});
+
+// -------------------------------------------------------
+// toPlatformId
+// -------------------------------------------------------
+describe('toPlatformId', () => {
+  // LOOP-30
+  it.each([['jp1', 'JP1'], ['kr', 'KR'], ['JP1', 'JP1']])('%s を %s にする', (platform, expected) => {
+    expect(toPlatformId(platform)).toBe(expected);
   });
 });

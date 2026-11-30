@@ -3,7 +3,7 @@ import {
   archiveOldPatches, createChunkWriter, getProcessedMatchIds, getSavedMatchIdsStartTime, saveMatchIdsStartTime, WRITE_ITEM_BUILDS,
 } from './supabaseWriter';
 import { supabase } from './supabase';
-import { normalizePatch, parseTargetRegion, parsePositiveInt, getStopReason, StopReason } from './utils';
+import { normalizePatch, parseTargetRegion, parsePositiveInt, getStopReason, StopReason, toPlatformId } from './utils';
 import { collectMatches, formatMatchIdsStartTime, formatRequestStats } from './collector';
 import { buildRoster, groupRosterByTier } from './roster';
 import { parseTargetTiers, type CollectTier } from './rank';
@@ -142,7 +142,7 @@ async function runCollection(): Promise<void> {
     const result = await collectMatches(client, {
       patch,
       region,
-      platformId:       platform.toUpperCase(), // "jp1" → "JP1"
+      platformId:       toPlatformId(platform),
       targetTiers,
       roster,
       seedPools:        groupRosterByTier(roster),
