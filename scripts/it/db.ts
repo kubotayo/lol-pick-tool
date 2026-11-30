@@ -321,11 +321,18 @@ async function main() {
       if (error) throw error;
       return Number(data.id);
     };
+    // 読み書きの関数は、失敗すると警告を出して続ける。警告が出たら（読めていない・書けていない）NG にするため、回数を数える
+    const originalWarn = console.warn;
+    let warnings = 0;
+    console.warn = (...args: unknown[]) => { warnings++; originalWarn(...args); };
     // 同じパッチ・リージョンの2行（a・b）、リージョンが違う行（c）、パッチが違う行（d）
     const a = await insertLog('18.1', 'JP');
     const b = await insertLog('18.1', 'JP');
     const c = await insertLog('18.1', 'KR');
     const d = await insertLog('18.2', 'JP');
+    // 同じパッチ・リージョンで、時刻を残さない行（失敗した実行の行と同じ形）。新しい順に並べると NULL が先頭に来るので、
+    // 値のない行を除いていなければ、18.1・JP の読み取りが null になる
+    await insertLog('18.1', 'JP');
     const beforeSave = await getSavedMatchIdsStartTime('18.1', 'JP');
     // c・d には、a・b より新しい時刻を入れる（リージョン・パッチで絞っていなければ、こちらが返る）
     await saveMatchIdsStartTime(a, 1_700_000_500);
@@ -339,13 +346,15 @@ async function main() {
     const { data: rowA, error: rowError } = await admin.from('collection_logs').select('status, match_ids_start_time').eq('id', a).single();
     const storedA = typeof rowA?.match_ids_start_time === 'string' ? Date.parse(rowA.match_ids_start_time) / 1000 : null;
     const { data: anonRows, error: anonError } = await anon.from('collection_logs').select('match_ids_start_time');
+    console.warn = originalWarn;
     const ok = beforeSave === null && sameKey === 1_700_000_600 && otherRegion === 1_790_000_000 && otherPatch === 1_790_000_100 && noRows === null
       && !rowError && storedA === 1_700_000_500 && rowA?.status === 'running'
-      && !anonError && anonRows?.length === 0;
+      && !anonError && anonRows?.length === 0
+      && warnings === 0;
     record('DB-16', ok,
       `保存の前=${beforeSave} / 18.1 JP=${sameKey} / 18.1 KR=${otherRegion} / 18.2 JP=${otherPatch} / 18.3 JP=${noRows}`
       + ` / a の行: error=${rowError?.message ?? 'なし'} 値=${storedA} status=${rowA?.status}`
-      + ` / anon: error=${anonError?.message ?? 'なし'} ${anonRows?.length ?? '取得できず'}行`);
+      + ` / anon: error=${anonError?.message ?? 'なし'} ${anonRows?.length ?? '取得できず'}行 / 警告=${warnings}回`);
   }
 
   const ng = results.filter(r => !r.ok);
