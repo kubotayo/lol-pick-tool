@@ -19,6 +19,7 @@ export interface MatchMetadataDto {
 export interface MatchInfoDto {
   gameVersion:  string;        // 例: "14.21.619.9898"
   gameCreation: number;        // 試合が作られた時刻（エポックミリ秒）。開始・終了より前
+  platformId:   string;        // 試合が行われたサーバー。例: "JP1"（試合ID の先頭と同じ。2026-11-30 に確認）
   participants: ParticipantDto[];
 }
 

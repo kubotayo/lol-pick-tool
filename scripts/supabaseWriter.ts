@@ -127,6 +127,56 @@ export async function archiveOldPatches(currentPatch: string): Promise<number> {
 }
 
 /**
+ * 同じパッチ・リージョンの前回までの実行で覚えた、試合ID一覧を絞る時刻（エポック秒）を読む
+ * collection_logs.match_ids_start_time の最も新しい値。なければ null
+ * 読めないとき（列がまだない・DB のエラー）、値が時刻として読めない・今より後のときは、警告を出して null を返す
+ * （絞り込みは無駄を減らすためのもので、なくても収集はできる。null なら、その実行の中で覚え直す）
+ */
+export async function getSavedMatchIdsStartTime(patch: string, region: string): Promise<number | null> {
+  try {
+    const { data, error } = await supabase
+      .from('collection_logs')
+      .select('match_ids_start_time')
+      .eq('patch', patch)
+      .eq('region', region)
+      .not('match_ids_start_time', 'is', null)
+      .order('match_ids_start_time', { ascending: false })
+      .limit(1);
+    if (error) throw new Error(error.message);
+
+    const value: unknown = data?.[0]?.match_ids_start_time;
+    if (value === undefined || value === null) return null;
+    const seconds = typeof value === 'string' ? Math.floor(Date.parse(value) / 1000) : NaN;
+    if (!Number.isFinite(seconds) || seconds <= 0 || seconds > Date.now() / 1000) {
+      console.warn(`[collection_logs] 絞り込みの時刻が使えない値のため、使わない: ${String(value)}`);
+      return null;
+    }
+    return seconds;
+  } catch (err) {
+    console.warn('[collection_logs] 絞り込みの時刻の取得に失敗（絞り込みなしで始める）:', err);
+    return null;
+  }
+}
+
+/**
+ * 今回の実行で覚えた、試合ID一覧を絞る時刻（エポック秒）を、collection_logs の今回の行に残す
+ * 失敗しても続ける（次の実行が覚え直すだけ）。終了の記録（status など）とは別の更新にして、
+ * この列の書き込みの失敗（列がまだないなど）が、終了の記録を巻き込まないようにする
+ */
+export async function saveMatchIdsStartTime(logId: number | null, startTime: number | null): Promise<void> {
+  if (logId === null || startTime === null) return;
+  try {
+    const { error } = await supabase
+      .from('collection_logs')
+      .update({ match_ids_start_time: new Date(startTime * 1000).toISOString() })
+      .eq('id', logId);
+    if (error) throw new Error(error.message);
+  } catch (err) {
+    console.warn('[collection_logs] 絞り込みの時刻の記録に失敗（処理は継続）:', err);
+  }
+}
+
+/**
  * processed_matches から処理済み試合IDのセットを取得する
  * BFS キュー追加前の重複チェックに使用する
  */

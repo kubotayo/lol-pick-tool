@@ -15,12 +15,15 @@ export interface MatchSource {
 export interface CollectOptions {
   patch:            string;
   region:           string;
+  platformId:       string;                       // 対象のサーバー（例: "JP1"）。試合ID一覧の絞り込みを進めてよい試合かの判定に使う
   targetTiers:      readonly CollectTier[];
   roster:           Roster;
   seedPools:        Record<CollectTier, string[]>; // ランクごとのシード候補（シャッフル済み。末尾から使う）
   processedIds:     ReadonlySet<string>;          // 前回までに処理済みの試合ID
   seedsPerTier:     number;                       // キューが空のランクに一度に補充する人数
   matchesPerPlayer: number;                       // 1人から取る直近の試合数
+  // 試合ID一覧を絞る時刻（エポック秒）の初めの値。同じパッチの前回までの実行で覚えた時刻を渡す。なければ null
+  initialMatchIdsStartTime?: number | null;
   shouldStop:       (totalMatches: number) => StopReason | null;
   onProgress?:      (totalMatches: number, collected: Record<CollectTier, number>) => void;
   // 集めた試合を途中で書き込む（writeEvery 試合ごとと、最後の残り）。書き込んだ分の集計はメモリから消す
@@ -76,8 +79,8 @@ export async function collectMatches(source: MatchSource, options: CollectOption
   let pendingIds: string[] = []; // まだ書き込んでいない試合ID（aggregation に入っている分）
   // 試合ID一覧を絞る時刻（エポック秒）。これまでに見た「対象より古いパッチの試合」のうち、最も新しいものが作られた時刻
   // これより前に作られた試合はすべて古いパッチなので、一覧から外して、試合詳細の取得を無駄にしない（02 ステップ5）
-  // 実行のたびに null から始め、古いパッチの試合を見るたびに進める（DB には持たない）
-  let matchIdsStartTime: number | null = null;
+  // 同じパッチの前回までの実行で覚えた時刻から始め（なければ null）、古いパッチの試合を見るたびに進める
+  let matchIdsStartTime: number | null = options.initialMatchIdsStartTime ?? null;
   const write = async (): Promise<void> => {
     if (!options.onWrite || pendingIds.length === 0) return;
     await options.onWrite(aggregation, pendingIds);
@@ -159,9 +162,12 @@ export async function collectMatches(source: MatchSource, options: CollectOption
         // 古いパッチの試合なら、作られた時刻まで絞り込みを進める（新しいパッチの試合・比べられないパッチでは進めない。
         // 進めると、その前に作られた対象パッチの試合まで外してしまうため）
         // 作られた時刻が正の数でない・今より後（壊れた値）のときも進めない。今より後の時刻で絞ると、残りの一覧がすべて空になるため
+        // ほかのサーバーの試合でも進めない。パッチが入る時刻はサーバーごとに違うので、ほかのサーバーの古いパッチの試合が、
+        // 対象のサーバーに新しいパッチが入った後に作られていることがあるため（覚えた時刻は次の実行でも使うので、誤ると影響が残る）
         const order = comparePatches(matchPatch, patch);
         const createdAt = Math.floor(match.info.gameCreation / 1000);
-        if (order !== null && order < 0 && Number.isFinite(createdAt) && createdAt > 0 && createdAt <= Date.now() / 1000) {
+        const isTargetPlatform = match.info.platformId === options.platformId;
+        if (order !== null && order < 0 && isTargetPlatform && Number.isFinite(createdAt) && createdAt > 0 && createdAt <= Date.now() / 1000) {
           matchIdsStartTime = Math.max(matchIdsStartTime ?? 0, createdAt);
         }
         s.matches.length = 0;
@@ -228,7 +234,7 @@ export function formatRequestStats(stats: RequestStats, totalMatches: number): s
 
 /** 試合ID一覧を絞っていた時刻をログの文字にする。絞っていなければ「なし」 */
 export function formatMatchIdsStartTime(startTime: number | null): string {
-  if (startTime === null) return 'なし（古いパッチの試合を見なかった）';
+  if (startTime === null) return 'なし';
   return `${new Date(startTime * 1000).toISOString()} より後に終わった試合だけ`;
 }
 
