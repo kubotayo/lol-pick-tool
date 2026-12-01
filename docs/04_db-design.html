@@ -613,7 +613,7 @@
 <span class="sql-comment">-- collection_logs.rank_tier に収集対象ランクの設定を残すため型を広げる（v1.5.0）</span>
 <span class="sql-kw">ALTER TABLE</span> collection_logs <span class="sql-kw">ALTER COLUMN</span> rank_tier <span class="sql-kw">TYPE</span> <span class="sql-type">TEXT</span>;
 
-<span class="sql-comment">-- collection_logs に、試合ID一覧を絞る時刻を足す（007 マイグレーション。2026-11-30 の時点で、本番には未適用）</span>
+<span class="sql-comment">-- collection_logs に、試合ID一覧を絞る時刻を足す（007 マイグレーション。本番には 2026-11-30 に適用）</span>
 <span class="sql-kw">ALTER TABLE</span> collection_logs <span class="sql-kw">ADD COLUMN IF NOT EXISTS</span> match_ids_start_time <span class="sql-type">TIMESTAMPTZ</span>;</pre>
     </div>
   </div>
