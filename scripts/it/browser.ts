@@ -375,14 +375,16 @@ async function runBlockedStorageItem(patches: string[]): Promise<void> {
   }
 }
 
-// Chrome が localStorage をディスクに書くまで待つ上限。Chrome は、書き込みの約5秒後にまとめてディスクに書く（2026-12-03 に実測）
-const DISK_WAIT_MS = 30000;
+// Chrome が localStorage をディスクに書くまで待つ上限。Chrome は、最初の書き込みの約5秒後にディスクに書く。
+// 一度書いた後の変更は、最初の書き込みの約60秒後まで遅れる（2026-12-03 に実測: 6秒あけた2回目の書き込みは、54秒後に入った）
+// BR-08 の3回の変更は、ふだんは5秒以内に終わって1回目にまとめて入るが、遅い回は2回目に回るので、60秒より長く待つ
+const DISK_WAIT_MS = 90000;
 
 /**
  * 保存値が、プロフィールのフォルダの localStorage のファイルに書かれるまで待つ。書かれたら true、DISK_WAIT_MS 待っても書かれなければ false。
- * 待たずに Chrome を終了すると、ディスクに書く前に終わって保存値が消えることがある（CI で、2026-12-02 に7回のうち2回）。
- * 人が Chrome を終了するときと違い、ここでの終了は書き出しを待たないため。
- * ファイルの中身は Chrome の内部の形（LevelDB。英数字だけの値は1文字1バイトで入る）なので、形が変わったら false になり、NG で気づける
+ * 待たずに Chrome を終了すると、終了の途中の書き出しが間に合わず、保存値が消えることがあった（CI で、2026-12-02 に7回のうち2回）。
+ * ファイルの中身は Chrome の内部の形（LevelDB。今の保存値は ASCII だけで、1文字1バイトで入っている）なので、形が変わったら false になり、NG で気づける。
+ * 見つからなくなったときは、まず、1文字2バイト（UTF-16）で入っていないかを見る
  */
 async function waitForStorageOnDisk(page: Page, profileDir: string): Promise<boolean> {
   const raw = await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY);
