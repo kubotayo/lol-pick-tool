@@ -1,8 +1,10 @@
 import { RiotClient } from './riotClient';
-import { archiveOldPatches, createChunkWriter, getProcessedMatchIds, WRITE_ITEM_BUILDS } from './supabaseWriter';
+import {
+  archiveOldPatches, createChunkWriter, getProcessedMatchIds, getSavedMatchIdsStartTime, saveMatchIdsStartTime, WRITE_ITEM_BUILDS,
+} from './supabaseWriter';
 import { supabase } from './supabase';
-import { normalizePatch, parseTargetRegion, parsePositiveInt, getStopReason, StopReason } from './utils';
-import { collectMatches, formatRequestStats } from './collector';
+import { normalizePatch, parseTargetRegion, parsePositiveInt, getStopReason, StopReason, toPlatformId } from './utils';
+import { collectMatches, formatMatchIdsStartTime, formatRequestStats } from './collector';
 import { buildRoster, groupRosterByTier } from './roster';
 import { parseTargetTiers, type CollectTier } from './rank';
 
@@ -131,17 +133,23 @@ async function runCollection(): Promise<void> {
     const processedIds = await getProcessedMatchIds(patch);
     console.log(`[collect] 既処理済み試合: ${processedIds.size}件`);
 
+    // ⑤' 同じパッチの前回までの実行で覚えた、試合ID一覧を絞る時刻を読む（02 ステップ5「試合ID一覧の絞り込み」）
+    const savedStartTime = await getSavedMatchIdsStartTime(patch, region);
+    console.log(`[collect] 前回までの絞り込み: ${formatMatchIdsStartTime(savedStartTime)}`);
+
     // ⑥ スノーボールメインループ（scripts/collector.ts）
     // スノーボールではキューがほぼ空にならないため、時間上限・試合数上限のうち先に達した方で止める
     const result = await collectMatches(client, {
       patch,
       region,
+      platformId:       toPlatformId(platform),
       targetTiers,
       roster,
       seedPools:        groupRosterByTier(roster),
       processedIds,
       seedsPerTier:     SEED_PLAYERS_PER_TIER,
       matchesPerPlayer: MATCHES_PER_PLAYER,
+      initialMatchIdsStartTime: savedStartTime,
       shouldStop: totalMatches => getStopReason({
         elapsedMs: Date.now() - PROCESS_STARTED_AT,
         maxDurationMs,
@@ -168,6 +176,8 @@ async function runCollection(): Promise<void> {
     console.log(`[collect] ループ終了: ${STOP_REASON_LABEL[result.stopReason]}（処理済み ${totalMatches}試合 / 経過 ${Math.round((Date.now() - PROCESS_STARTED_AT) / 60_000)}分）`);
     console.log(`[collect] 収集元ランク別: ${formatCollected(result.collected, targetTiers)} / ランク帯別の加算試合数: ${JSON.stringify(result.rankTierCounts)}`);
     console.log(`[collect] リクエスト内訳: ${formatRequestStats(result.requestStats, totalMatches)}`);
+    console.log(`[collect] 試合ID一覧の絞り込み: ${formatMatchIdsStartTime(result.matchIdsStartTime)}`);
+    await saveMatchIdsStartTime(logId, result.matchIdsStartTime);
 
     if (totalMatches === 0) {
       console.log('[collect] 新しく処理した試合がないため、書き込みをスキップ');

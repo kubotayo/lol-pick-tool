@@ -8,6 +8,8 @@ import {
   parsePositiveInt,
   getStopReason,
   HttpError,
+  comparePatches,
+  toPlatformId,
 } from './utils';
 
 // -------------------------------------------------------
@@ -209,5 +211,59 @@ describe('getStopReason', () => {
 
   it('試合数上限がnullなら試合数では止めない', () => {
     expect(getStopReason({ ...base, totalMatches: 100000, maxMatches: null })).toBeNull();
+  });
+});
+
+// -------------------------------------------------------
+// comparePatches
+// パッチ番号の新旧（試合ID一覧の絞り込みに使う）
+// -------------------------------------------------------
+describe('comparePatches', () => {
+  // LOOP-25
+  it.each([
+    ['16.20', '16.21'],
+    ['16.9', '16.10'],  // 文字の順では 16.9 のほうが後
+    ['15.24', '16.1'],  // マイナーだけを比べると 15.24 のほうが後
+    ['9.24', '10.1'],   // 文字の順でも、マイナーだけを比べても 9.24 のほうが後
+  ])('%s は %s より古い（負）。逆は新しい（正）', (older, newer) => {
+    expect(comparePatches(older, newer)).toBeLessThan(0);
+    expect(comparePatches(newer, older)).toBeGreaterThan(0);
+  });
+
+  // LOOP-26
+  it('同じパッチは 0', () => {
+    expect(comparePatches('16.21', '16.21')).toBe(0);
+  });
+
+  // LOOP-27
+  it.each([
+    ['x.y', '16.21'],
+    ['16.21', ''],
+    ['16.21.1', '16.21'],
+    ['16', '16.21'],
+    ['16.21', 'v16.21'],
+  ])('「数字.数字」でない値（%j と %j）は null', (a, b) => {
+    expect(comparePatches(a, b)).toBeNull();
+  });
+});
+
+// -------------------------------------------------------
+// HttpError
+// -------------------------------------------------------
+describe('HttpError', () => {
+  // API-16（HttpError）
+  it('Retry-After の秒数を持つ。渡さなければ null', () => {
+    expect(new HttpError('x', 429, 30).retryAfterSeconds).toBe(30);
+    expect(new HttpError('x', 429).retryAfterSeconds).toBeNull();
+  });
+});
+
+// -------------------------------------------------------
+// toPlatformId
+// -------------------------------------------------------
+describe('toPlatformId', () => {
+  // LOOP-30
+  it.each([['jp1', 'JP1'], ['kr', 'KR'], ['JP1', 'JP1']])('%s を %s にする', (platform, expected) => {
+    expect(toPlatformId(platform)).toBe(expected);
   });
 });

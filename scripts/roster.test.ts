@@ -94,7 +94,7 @@ describe('groupRosterByTier', () => {
     const source = { getMatchIds: vi.fn<(puuid: string) => Promise<string[]>>(async () => []), getMatch: vi.fn() };
 
     await collectMatches(source, {
-      patch: '16.21', region: 'JP', targetTiers, roster,
+      patch: '16.21', region: 'JP', platformId: 'JP1', targetTiers, roster,
       seedPools: groupRosterByTier(roster), processedIds: new Set(),
       seedsPerTier: 5, matchesPerPlayer: 20, shouldStop: () => null,
     });

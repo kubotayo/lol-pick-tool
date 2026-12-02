@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { collectMatches, formatRequestStats, hasSingleWinningTeam, type MatchSource, type CollectOptions } from './collector';
+import { collectMatches, formatMatchIdsStartTime, formatRequestStats, hasSingleWinningTeam, type MatchSource, type CollectOptions } from './collector';
 import { buildChampionRows } from './supabaseWriter';
 import type { Roster } from './roster';
 import type { CollectTier } from './rank';
@@ -12,10 +12,13 @@ const PATCH = '16.21';
 const POSITIONS = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
 
 // 10人の試合を作る（先頭5人が勝ちチーム）。championId は人ごとに変える
-function makeMatch(puuids: string[], gameVersion = '16.21.1.1'): MatchDto {
+// gameCreation は試合が作られた時刻（エポックミリ秒）。platformId は試合が行われたサーバー
+function makeMatch(puuids: string[], gameVersion = '16.21.1.1', gameCreation: unknown = 1_700_000_000_000, platformId: unknown = 'JP1'): MatchDto {
   return {
     info: {
       gameVersion,
+      gameCreation,
+      platformId,
       participants: puuids.map((puuid, i) => ({
         puuid,
         championId:   i + 1,
@@ -32,7 +35,8 @@ function makeMatch(puuids: string[], gameVersion = '16.21.1.1'): MatchDto {
 // プレイヤーごとの試合ID一覧と、試合IDごとの試合を持つ偽の Riot API
 function makeSource(matchIdsByPlayer: Record<string, string[]>, matches: Record<string, MatchDto>) {
   const source = {
-    getMatchIds: vi.fn(async (puuid: string) => matchIdsByPlayer[puuid] ?? []),
+    // 引数の型を MatchSource に合わせる（呼び出しの引数〔count・startTime〕を確かめるテストで使う）
+    getMatchIds: vi.fn<MatchSource['getMatchIds']>(async puuid => matchIdsByPlayer[puuid] ?? []),
     getMatch:    vi.fn(async (id: string) => {
       const m = matches[id];
       if (!m) throw new Error(`404 ${id}`);
@@ -51,6 +55,7 @@ function options(overrides: Partial<CollectOptions>): CollectOptions {
   return {
     patch:            PATCH,
     region:           'JP',
+    platformId:       'JP1',
     targetTiers:      ['PLATINUM'],
     roster:           new Map(),
     seedPools:        { PLATINUM: [], EMERALD: [], DIAMOND: [], MASTER: [] },
@@ -66,6 +71,129 @@ function options(overrides: Partial<CollectOptions>): CollectOptions {
 const others = (prefix: string) => Array.from({ length: 9 }, (_, i) => `${prefix}-x${i}`);
 
 describe('collectMatches', () => {
+  // 名簿に p1〜p3（Platinum）を入れ、p1 → p2 → p3 の順に試合ID一覧を取りに行く
+  const threePlayers = () => ({
+    roster:    makeRoster([['p1', 'PLATINUM', 1700], ['p2', 'PLATINUM', 1700], ['p3', 'PLATINUM', 1700]]),
+    seedPools: { PLATINUM: ['p3', 'p2', 'p1'], EMERALD: [], DIAMOND: [], MASTER: [] },
+  });
+  // getMatchIds に渡した（プレイヤー・startTime）の一覧
+  const startTimes = (source: ReturnType<typeof makeSource>) => source.getMatchIds.mock.calls.map(c => [c[0], c[2]]);
+
+  // LOOP-20
+  it('古いパッチの試合を見たら、次のプレイヤーからは、その試合が作られた時刻（秒。切り捨て）より後の試合だけを取りに行く', async () => {
+    const source = makeSource(
+      { p1: ['old1'], p2: ['m2'], p3: [] },
+      {
+        old1: makeMatch(['p1', ...others('old1')], '16.20.1.1', 1_700_000_500_999),
+        m2:   makeMatch(['p2', ...others('m2')]),
+      },
+    );
+
+    const result = await collectMatches(source, options(threePlayers()));
+
+    expect(startTimes(source)).toEqual([['p1', null], ['p2', 1_700_000_500], ['p3', 1_700_000_500]]);
+    expect(result.matchIdsStartTime).toBe(1_700_000_500);
+    expect(result.matchIds).toEqual(['m2']);
+  });
+
+  // LOOP-21
+  it('絞り込みの時刻は、後から見た古いパッチの試合のほうが新しいときだけ進める（戻さない）', async () => {
+    const source = makeSource(
+      { p1: ['oldNew'], p2: ['oldOld'], p3: [] },
+      {
+        oldNew: makeMatch(['p1', ...others('oldNew')], '16.20.1.1', 2_000_000_000),
+        oldOld: makeMatch(['p2', ...others('oldOld')], '16.19.1.1', 1_000_000_000),
+      },
+    );
+
+    const result = await collectMatches(source, options(threePlayers()));
+
+    expect(startTimes(source)).toEqual([['p1', null], ['p2', 2_000_000], ['p3', 2_000_000]]);
+    expect(result.matchIdsStartTime).toBe(2_000_000);
+
+    // 逆の順（古いほうを先に見る）なら、後から進む
+    const reversed = makeSource(
+      { p1: ['oldOld'], p2: ['oldNew'], p3: [] },
+      {
+        oldNew: makeMatch(['p2', ...others('oldNew')], '16.20.1.1', 2_000_000_000),
+        oldOld: makeMatch(['p1', ...others('oldOld')], '16.19.1.1', 1_000_000_000),
+      },
+    );
+    await collectMatches(reversed, options(threePlayers()));
+    expect(startTimes(reversed)).toEqual([['p1', null], ['p2', 1_000_000], ['p3', 2_000_000]]);
+  });
+
+  // LOOP-22
+  it.each([
+    ['対象より新しいパッチ', '16.22.1.1', 1_700_000_500_000],
+    ['メジャーが新しいパッチ（マイナーだけを比べると古く見える）', '17.1.1.1', 1_700_000_500_000],
+    ['比べられないパッチ', 'x.y.1.1', 1_700_000_500_000],
+    ['作られた時刻が 0', '16.20.1.1', 0],
+    ['作られた時刻が null', '16.20.1.1', null],
+    ['作られた時刻が数字でない', '16.20.1.1', 'abc'],
+    ['作られた時刻が今より後（2100年）', '16.20.1.1', 4_102_444_800_000],
+    ['ほかのサーバー（KR）', '16.20.1.1', 1_700_000_500_000, 'KR'],
+    ['サーバーが分からない', '16.20.1.1', 1_700_000_500_000, null],
+  ])('%s の試合では、絞り込みを進めない（打ち切りはする）', async (_label, gameVersion, gameCreation, platformId = 'JP1') => {
+    const source = makeSource(
+      { p1: ['other', 'rest'], p2: [] },
+      {
+        other: makeMatch(['p1', ...others('other')], gameVersion, gameCreation, platformId),
+        rest:  makeMatch(['p1', ...others('rest')]),
+      },
+    );
+    const { roster, seedPools } = threePlayers();
+
+    const result = await collectMatches(source, options({ roster, seedPools }));
+
+    expect(startTimes(source)).toEqual([['p1', null], ['p2', null], ['p3', null]]);
+    expect(result.matchIdsStartTime).toBeNull();
+    expect(result.requestStats.otherPatchStops).toBe(1);
+    expect(source.getMatch).toHaveBeenCalledTimes(1); // 残りの rest は取りに行かない
+  });
+
+  // LOOP-28
+  it('前回までの実行で覚えた時刻を渡すと、最初のプレイヤーからその時刻で絞り、より新しい古いパッチの試合を見たときだけ進める', async () => {
+    const source = makeSource(
+      { p1: ['older'], p2: ['newer'], p3: [] },
+      {
+        // 覚えた時刻（1,700,000,500）より前に作られた古いパッチの試合。進めない
+        older: makeMatch(['p1', ...others('older')], '16.20.1.1', 1_700_000_400_000),
+        // 覚えた時刻より後に作られた古いパッチの試合。進める
+        newer: makeMatch(['p2', ...others('newer')], '16.20.1.1', 1_700_000_600_000),
+      },
+    );
+
+    const result = await collectMatches(source, options({ ...threePlayers(), initialMatchIdsStartTime: 1_700_000_500 }));
+
+    expect(startTimes(source)).toEqual([['p1', 1_700_000_500], ['p2', 1_700_000_500], ['p3', 1_700_000_600]]);
+    expect(result.matchIdsStartTime).toBe(1_700_000_600);
+  });
+
+  // LOOP-29
+  it('前回までの実行で覚えた時刻は、古いパッチの試合を1つも見なくても、結果にそのまま残す', async () => {
+    const source = makeSource({ p1: ['m1'], p2: [], p3: [] }, { m1: makeMatch(['p1', ...others('m1')]) });
+
+    const result = await collectMatches(source, options({ ...threePlayers(), initialMatchIdsStartTime: 1_700_000_500 }));
+
+    expect(startTimes(source)).toEqual([['p1', 1_700_000_500], ['p2', 1_700_000_500], ['p3', 1_700_000_500]]);
+    expect(result.matchIdsStartTime).toBe(1_700_000_500);
+    expect(result.matchIds).toEqual(['m1']);
+  });
+
+  // LOOP-23
+  it('メジャーが古いパッチ（マイナーだけを比べると新しく見える 15.24）の試合でも、絞り込みを進める', async () => {
+    const source = makeSource(
+      { p1: ['old'], p2: [] },
+      { old: makeMatch(['p1', ...others('old')], '15.24.1.1', 1_700_000_500_000) },
+    );
+
+    const result = await collectMatches(source, options({ ...threePlayers(), patch: '16.1' }));
+
+    expect(startTimes(source)).toEqual([['p1', null], ['p2', 1_700_000_500], ['p3', 1_700_000_500]]);
+    expect(result.matchIdsStartTime).toBe(1_700_000_500);
+  });
+
   it('複数のプレイヤーから同じ試合IDが返っても1回だけ集計する', async () => {
     const roster = makeRoster([['p1', 'PLATINUM', 1700], ['p2', 'PLATINUM', 1700]]);
     const source = makeSource(
@@ -239,7 +367,7 @@ describe('collectMatches', () => {
 
     await collectMatches(source, options({ roster, matchesPerPlayer: 20, seedPools: { PLATINUM: ['p1'], EMERALD: [], DIAMOND: [], MASTER: [] } }));
 
-    expect(source.getMatchIds).toHaveBeenCalledWith('p1', 20);
+    expect(source.getMatchIds).toHaveBeenCalledWith('p1', 20, null);
   });
 
   // LOOP-10
@@ -356,9 +484,9 @@ describe('collectMatches', () => {
       },
     );
     const getIds = source.getMatchIds.getMockImplementation()!;
-    source.getMatchIds.mockImplementation(async (puuid: string) => {
+    source.getMatchIds.mockImplementation(async (puuid, count, startTime) => {
       if (puuid === 'p2') throw new Error('500');
-      return getIds(puuid);
+      return getIds(puuid, count, startTime);
     });
 
     const result = await collectMatches(source, options({
@@ -409,5 +537,13 @@ describe('collectMatches', () => {
     const result = await collectMatches(makeSource({}, {}), options({}));
     expect(result.stopReason).toBe('queue_empty');
     expect(result.matchIds).toEqual([]);
+  });
+});
+
+describe('formatMatchIdsStartTime', () => {
+  // LOOP-24
+  it('絞っていた時刻を UTC の文字にする。絞っていなければ「なし」', () => {
+    expect(formatMatchIdsStartTime(1_700_000_500)).toBe('2023-11-14T22:21:40.000Z より後に終わった試合だけ');
+    expect(formatMatchIdsStartTime(null)).toBe('なし');
   });
 });

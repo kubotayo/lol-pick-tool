@@ -97,9 +97,10 @@
   <h1>DB設計図</h1>
   <div class="meta-grid">
     <div class="meta-item"><div class="label">作成日</div><div class="value">2026-10-14</div></div>
-    <div class="meta-item"><div class="label">バージョン</div><div class="value">1.9.0</div></div>
+    <div class="meta-item"><div class="label">バージョン</div><div class="value">1.10.0</div></div>
     <div class="meta-item"><div class="label">DB</div><div class="value">PostgreSQL (Supabase)</div></div>
     <div class="meta-item"><div class="label">テーブル数</div><div class="value">6テーブル + 関数2個（apply_batch_result・archive_old_patches）</div></div>
+    <div class="meta-item"><div class="label">更新内容 (1.10.0)</div><div class="value">2026-11-30 collection_logs に match_ids_start_time を追加（007 マイグレーション）。バッチが覚えた「試合ID一覧を絞る時刻」を残し、同じパッチ・リージョンの次の実行が読む（02 v1.13.0 のステップ5。ユーザーの判断: 実行のたびに覚え直さず、DB に持つ）</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.5.0)</div><div class="value">Riot API の値からの変換ルール（lane・region・patch）・平均ランクによる rank_tier 判定・apply_batch_result の rank_tier を行ごとに変更・collection_logs.rank_tier を TEXT に</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.9.0)</div><div class="value">2026-11-10 archive_old_patches 関数と idx_item_build_patch を追加（006 マイグレーション）。collection_logs.matches_collected は失敗時も書き込み済みの数を記録。apply_batch_result は500試合ごとに呼ぶ。勝者が1チームでない試合を対象外に追加。archive_old_patches は今のパッチより古いものをすべて消す（直前のパッチも含む）。バッチは item_build_stats に書き込まない</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.8.0)</div><div class="value">2026-11-09 平均の出し方に「LP が負の値なら 0LP」を明記（テスト仕様書の未決事項 Q-3 の決定）。collection_logs.status に running のまま残る場合の扱いを追記（Q-5 の決定）</div></div>
@@ -199,7 +200,7 @@
         <text x="860" y="42" text-anchor="middle" font-size="13" fill="white" font-weight="700">collection_logs</text>
         <text x="765" y="72" font-size="11" fill="#922b21" font-weight="600">🔑 id (serial)</text>
         <text x="765" y="90" font-size="11" fill="#555">patch / region / rank_tier</text>
-        <text x="765" y="107" font-size="11" fill="#555">status</text>
+        <text x="765" y="107" font-size="11" fill="#555">status / match_ids_start_time</text>
         <text x="765" y="124" font-size="11" fill="#555">matches_collected</text>
         <text x="765" y="141" font-size="11" fill="#555">started_at / completed_at</text>
         <text x="765" y="158" font-size="11" fill="#555">error_message</text>
@@ -380,6 +381,7 @@
             <tr><td class="col-name">started_at</td><td class="col-type">TIMESTAMPTZ</td><td><div class="col-constraint"><span class="tag tag-nn">NN</span></div></td><td>ジョブ開始時刻</td></tr>
             <tr><td class="col-name">completed_at</td><td class="col-type">TIMESTAMPTZ</td><td></td><td>ジョブ終了時刻。完了・失敗のどちらでも記録する（失敗までの所要時間を見るため）。実行中は NULL。<br>（v1.6.0 で変更。旧仕様は「失敗時は NULL」だったが、実装は失敗時も記録しており、所要時間がわかる方が調査に役立つため実装に合わせた）</td></tr>
             <tr><td class="col-name">error_message</td><td class="col-type">TEXT</td><td></td><td>エラー内容（失敗時のみ記録）</td></tr>
+            <tr><td class="col-name">match_ids_start_time</td><td class="col-type">TIMESTAMPTZ</td><td></td><td>その実行が終わった時点の「試合ID一覧を絞る時刻」（02 ステップ5。対象より古いパッチの試合のうち、最も新しく作られたものの作成時刻）。メインループを終えた実行で、時刻があるときだけ記録する（終了の記録〔status など〕より前に、別の更新で書く）。それ以外（古いパッチの試合を見ておらず、前回までの時刻もない実行・失敗した実行・この列を足す前の行）は NULL。同じ patch・region の行のうち最も新しい値を、次の実行が初めの値として読む</td></tr>
           </tbody>
         </table>
         <div class="enum-section">
@@ -609,7 +611,10 @@
 <span class="sql-kw">GRANT EXECUTE ON FUNCTION</span> <span class="sql-fn">archive_old_patches</span>(<span class="sql-type">text</span>, <span class="sql-type">integer</span>) <span class="sql-kw">TO</span> service_role;
 
 <span class="sql-comment">-- collection_logs.rank_tier に収集対象ランクの設定を残すため型を広げる（v1.5.0）</span>
-<span class="sql-kw">ALTER TABLE</span> collection_logs <span class="sql-kw">ALTER COLUMN</span> rank_tier <span class="sql-kw">TYPE</span> <span class="sql-type">TEXT</span>;</pre>
+<span class="sql-kw">ALTER TABLE</span> collection_logs <span class="sql-kw">ALTER COLUMN</span> rank_tier <span class="sql-kw">TYPE</span> <span class="sql-type">TEXT</span>;
+
+<span class="sql-comment">-- collection_logs に、試合ID一覧を絞る時刻を足す（007 マイグレーション。本番には 2026-11-30 に適用）</span>
+<span class="sql-kw">ALTER TABLE</span> collection_logs <span class="sql-kw">ADD COLUMN IF NOT EXISTS</span> match_ids_start_time <span class="sql-type">TIMESTAMPTZ</span>;</pre>
     </div>
   </div>
 

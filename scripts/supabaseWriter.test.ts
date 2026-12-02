@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // supabase クライアントは環境変数がないと初期化時にエラーになるため、モックに置き換える
 // processed_matches の取得だけは、偽のテーブル（rows）から PostgREST と同じく1回最大1000行を返す
@@ -9,6 +9,12 @@ const db = vi.hoisted(() => ({
   rpcCalls:    [] as Array<{ fn: string; args: Record<string, unknown> }>,
   archiveResults: [] as number[],
   rpcErrors:   [] as Array<string | null>, // rpc の呼び出しごとのエラー（null なら成功）
+  // collection_logs の偽物: 読み取りが返す行・エラー、読み取りの条件、書き込みの内容・エラー
+  logRows:        [] as Array<{ match_ids_start_time: unknown }>,
+  logSelectError: null as string | null,
+  logFilters:     [] as string[],
+  logUpdates:     [] as Array<{ data: Record<string, unknown>; id: unknown }>,
+  logUpdateError: null as string | null,
 }));
 vi.mock('./supabase', () => ({
   supabase: {
@@ -19,7 +25,28 @@ vi.mock('./supabase', () => ({
       if (err) return { data: null, error: { message: err } };
       return { data: fn === 'archive_old_patches' ? (db.archiveResults.shift() ?? 0) : null, error: null };
     },
-    from: () => {
+    from: (table: string) => {
+      if (table === 'collection_logs') {
+        // 読み取り: select → eq → eq → not → order → limit。書き込み: update → eq
+        const read = {
+          eq:    (column: string, value: string) => { db.logFilters.push(`eq ${column} ${value}`); return read; },
+          not:   (column: string, op: string, value: unknown) => { db.logFilters.push(`not ${column} ${op} ${String(value)}`); return read; },
+          order: (column: string, opts: { ascending: boolean }) => { db.logFilters.push(`order ${column} ${opts.ascending ? 'asc' : 'desc'}`); return read; },
+          limit: async (n: number) => {
+            db.logFilters.push(`limit ${n}`);
+            return db.logSelectError ? { data: null, error: { message: db.logSelectError } } : { data: db.logRows, error: null };
+          },
+        };
+        return {
+          select: (columns: string) => { db.logFilters.push(`select ${columns}`); return read; },
+          update: (data: Record<string, unknown>) => ({
+            eq: async (_column: string, id: unknown) => {
+              db.logUpdates.push({ data, id });
+              return { error: db.logUpdateError ? { message: db.logUpdateError } : null };
+            },
+          }),
+        };
+      }
       let patch: string | undefined;
       const query = {
         select: () => query,
@@ -36,7 +63,10 @@ vi.mock('./supabase', () => ({
   },
 }));
 
-import { buildChampionRows, buildCounterRows, buildItemRows, getProcessedMatchIds, archiveOldPatches, createChunkWriter, applyBatchResult } from './supabaseWriter';
+import {
+  buildChampionRows, buildCounterRows, buildItemRows, getProcessedMatchIds, archiveOldPatches, createChunkWriter, applyBatchResult,
+  getSavedMatchIdsStartTime, saveMatchIdsStartTime,
+} from './supabaseWriter';
 import { createAggregationResult, aggregateMatch } from './aggregator';
 import type { MatchDto } from './types';
 
@@ -177,3 +207,97 @@ describe('applyBatchResult', () => {
     expect(counts.itemRows).toBe(0);
   });
 });
+
+describe('絞り込みの時刻の読み書き（collection_logs.match_ids_start_time）', () => {
+  beforeEach(() => {
+    db.logRows = [];
+    db.logSelectError = null;
+    db.logFilters = [];
+    db.logUpdates = [];
+    db.logUpdateError = null;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // LOG-08
+  it('同じパッチ・リージョンの、値のある行のうち最も新しい時刻を、秒（切り捨て）で返す', async () => {
+    db.logRows = [{ match_ids_start_time: '2023-11-14T22:21:40.999+00:00' }];
+
+    await expect(getSavedMatchIdsStartTime('16.21', 'JP')).resolves.toBe(1_700_000_500);
+
+    expect(db.logFilters).toEqual([
+      'select match_ids_start_time',
+      'eq patch 16.21',
+      'eq region JP',
+      'not match_ids_start_time is null',
+      'order match_ids_start_time desc',
+      'limit 1',
+    ]);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  // LOG-09
+  it('値のある行がなければ null を返す（警告は出さない）', async () => {
+    await expect(getSavedMatchIdsStartTime('16.21', 'JP')).resolves.toBeNull();
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  // LOG-10
+  it('読み取りが失敗したら（列がまだない場合など）、警告を1回出して null を返し、例外にしない', async () => {
+    db.logSelectError = 'column collection_logs.match_ids_start_time does not exist';
+
+    await expect(getSavedMatchIdsStartTime('16.21', 'JP')).resolves.toBeNull();
+
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(console.warn).mock.calls[0][0]).toBe('[collection_logs] 絞り込みの時刻の取得に失敗（絞り込みなしで始める）:');
+    expect(String(vi.mocked(console.warn).mock.calls[0][1])).toContain('match_ids_start_time does not exist');
+  });
+
+  // LOG-11
+  it.each([
+    ['時刻として読めない文字', 'not a time'],
+    ['文字でない値', 1_700_000_500],
+    ['今より後（2100年）', '2100-01-01T00:00:00+00:00'],
+    ['1970年より前', '1969-12-31T23:59:59+00:00'],
+  ])('値が使えない（%s）ときは、警告を1回出して null を返す', async (_label, value) => {
+    db.logRows = [{ match_ids_start_time: value }];
+
+    await expect(getSavedMatchIdsStartTime('16.21', 'JP')).resolves.toBeNull();
+
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(console.warn).mock.calls[0][0]).toBe(`[collection_logs] 絞り込みの時刻が使えない値のため、使わない: ${String(value)}`);
+  });
+
+  // LOG-12
+  it('覚えた時刻を、今回の行に UTC の時刻で書き込む', async () => {
+    await saveMatchIdsStartTime(42, 1_700_000_500);
+
+    expect(db.logUpdates).toEqual([{ data: { match_ids_start_time: '2023-11-14T22:21:40.000Z' }, id: 42 }]);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  // LOG-13
+  it.each([
+    ['開始ログの行がない', null, 1_700_000_500],
+    ['覚えた時刻がない', 42, null],
+  ])('%s ときは、書き込まない', async (_label, logId, startTime) => {
+    await saveMatchIdsStartTime(logId, startTime);
+
+    expect(db.logUpdates).toEqual([]);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  // LOG-14
+  it('書き込みが失敗しても（列がまだない場合など）、警告を1回出すだけで、例外にしない', async () => {
+    db.logUpdateError = 'column "match_ids_start_time" of relation "collection_logs" does not exist';
+
+    await expect(saveMatchIdsStartTime(42, 1_700_000_500)).resolves.toBeUndefined();
+
+    expect(db.logUpdates).toHaveLength(1);
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(console.warn).mock.calls[0][0]).toBe('[collection_logs] 絞り込みの時刻の記録に失敗（処理は継続）:');
+  });
+});
+
