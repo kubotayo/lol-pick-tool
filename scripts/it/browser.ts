@@ -6,7 +6,7 @@
 // - API はモックデータ（05 の 6章）。外部への通信はしない
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -375,8 +375,35 @@ async function runBlockedStorageItem(patches: string[]): Promise<void> {
   }
 }
 
+// Chrome が localStorage をディスクに書くまで待つ上限。Chrome は、書き込みの約5秒後にまとめてディスクに書く（2026-12-03 に実測）
+const DISK_WAIT_MS = 30000;
+
+/**
+ * 保存値が、プロフィールのフォルダの localStorage のファイルに書かれるまで待つ。書かれたら true、DISK_WAIT_MS 待っても書かれなければ false。
+ * 待たずに Chrome を終了すると、ディスクに書く前に終わって保存値が消えることがある（CI で、2026-12-02 に7回のうち2回）。
+ * 人が Chrome を終了するときと違い、ここでの終了は書き出しを待たないため。
+ * ファイルの中身は Chrome の内部の形（LevelDB。英数字だけの値は1文字1バイトで入る）なので、形が変わったら false になり、NG で気づける
+ */
+async function waitForStorageOnDisk(page: Page, profileDir: string): Promise<boolean> {
+  const raw = await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY);
+  if (raw === null) return false;
+  const needle = Buffer.from(raw, 'latin1');
+  const dir = path.join(profileDir, 'Default', 'Local Storage', 'leveldb');
+  const deadline = Date.now() + DISK_WAIT_MS;
+  while (Date.now() < deadline) {
+    try {
+      if (readdirSync(dir).some((name) => readFileSync(path.join(dir, name)).includes(needle))) return true;
+    } catch {
+      // フォルダがまだない・Chrome がファイルを入れ替えている途中。次の回で読み直す
+    }
+    await page.waitForTimeout(200);
+  }
+  return false;
+}
+
 // BR-08 Chrome を終了して起動し直した後も、覚えている（01 FR-08「次に開いたとき」、03 の 5.2 保存先）
 // 同じプロフィールのフォルダで、Chrome のプロセスを起動し直す。コンテキストを作り直すだけでは、ディスクに残ることを確かめられない
+// レーンは SUP にする。先出しピックの選ぶ前の値（MID）とも、カウンターピックの既定値（TOP）とも違う値（07 の 2.5 A-10）
 async function runRestartItem(patches: string[]): Promise<void> {
   const latest = patches[0];
   const profileDir = mkdtempSync(path.join(tmpdir(), 'lol-pick-tool-it-'));
@@ -387,23 +414,24 @@ async function runRestartItem(patches: string[]): Promise<void> {
       try {
         const s = await openSession(first);
         await open(s.page, '/first-pick');
-        await clickLane(s.page, 'TOP');
+        await clickLane(s.page, 'SUP');
         await choose(s.page, 1, 'diamond_plus');
         await choose(s.page, 0, 'KR');
         // 終了する前に保存できていなければ、「起動し直しても残る」ことの確認にならない
-        record('BR-08', '前提: 終了する前の保存値', await saved(s.page), { v: 1, lane: 'TOP', region: 'KR', tier: 'diamond_plus' });
+        record('BR-08', '前提: 終了する前の保存値', await saved(s.page), { v: 1, lane: 'SUP', region: 'KR', tier: 'diamond_plus' });
+        record('BR-08', '前提: 終了する前に、保存値がプロフィールのフォルダに書かれている', await waitForStorageOnDisk(s.page, profileDir), true);
       } finally {
         await first.close();
       }
-      // 前の Chrome のプロセスが終わっていること（終わっていなければ、起動し直したことにならない）
-      record('BR-08', '前提: 前の Chrome が終了している', firstBrowser?.isConnected() ?? false, false);
+      // 前の Chrome のプロセスが終わっていること（終わっていなければ、起動し直したことにならない）。確かめられないときは NG にする（07 の 2.5 A-11）
+      record('BR-08', '前提: 前の Chrome が終了している', firstBrowser?.isConnected() ?? true, false);
       const second = await chromium.launchPersistentContext(profileDir, { channel: 'chrome', headless: true });
       try {
         const s = await openSession(second);
         await open(s.page, '/counter-pick');
-        record('BR-08', '起動し直した後の画面の選択', await screen(s.page), { lanes: ['TOP'], region: 'KR', tier: 'diamond_plus', patch: latest, alerts: [] });
-        record('BR-08', '起動し直した後の保存値', await saved(s.page), { v: 1, lane: 'TOP', region: 'KR', tier: 'diamond_plus' });
-        record('BR-08', '/api/champions は1回で、覚えた値', queries(s, '/api/champions'), [championQuery('TOP', 'KR', 'diamond_plus', latest)]);
+        record('BR-08', '起動し直した後の画面の選択', await screen(s.page), { lanes: ['SUP'], region: 'KR', tier: 'diamond_plus', patch: latest, alerts: [] });
+        record('BR-08', '起動し直した後の保存値', await saved(s.page), { v: 1, lane: 'SUP', region: 'KR', tier: 'diamond_plus' });
+        record('BR-08', '/api/champions は1回で、覚えた値', queries(s, '/api/champions'), [championQuery('SUP', 'KR', 'diamond_plus', latest)]);
       } finally {
         await second.close();
       }
