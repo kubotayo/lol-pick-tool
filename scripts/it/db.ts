@@ -1,4 +1,4 @@
-// 結合テスト DB-01〜11・13・14（docs/06_batch-test-spec.html 5.7節）をローカルの Supabase で確かめる
+// 結合テスト DB-01〜11・13・14・16（docs/06_batch-test-spec.html 5.7節）をローカルの Supabase で確かめる
 // 実行: npm run it:db（ローカルの DB を初期状態に戻してから実行する）
 // - 接続先と鍵は `npx supabase status` から取る。ローカル以外の接続先なら実行しない（本番データを汚さないため）
 // - 初期状態（champions が空）でなければ実行しない。結果が前回の実行に左右されないようにするため
@@ -309,6 +309,52 @@ async function main() {
     const { error } = await anon.rpc('archive_old_patches', { p_current_patch: '17.12', p_limit: 4 });
     record('DB-14', error?.code === '42501' && /permission denied for function archive_old_patches/.test(error.message),
       `error=${error?.code} ${error?.message ?? 'なし'}`);
+  }
+
+  // DB-16（collection_logs.match_ids_start_time の読み書き。バッチと同じ関数を、本物の DB で使う）
+  {
+    const { getSavedMatchIdsStartTime, saveMatchIdsStartTime } = await import('../supabaseWriter');
+    const insertLog = async (patch: string, region: string): Promise<number> => {
+      const { data, error } = await admin.from('collection_logs')
+        .insert({ patch, region, rank_tier: 'PLATINUM', status: 'running', started_at: new Date().toISOString() })
+        .select('id').single();
+      if (error) throw error;
+      return Number(data.id);
+    };
+    // 読み書きの関数は、失敗すると警告を出して続ける。警告が出たら（読めていない・書けていない）NG にするため、回数を数える
+    const originalWarn = console.warn;
+    let warnings = 0;
+    console.warn = (...args: unknown[]) => { warnings++; originalWarn(...args); };
+    // 同じパッチ・リージョンの2行（a・b）、リージョンが違う行（c）、パッチが違う行（d）
+    const a = await insertLog('18.1', 'JP');
+    const b = await insertLog('18.1', 'JP');
+    const c = await insertLog('18.1', 'KR');
+    const d = await insertLog('18.2', 'JP');
+    // 同じパッチ・リージョンで、時刻を残さない行（失敗した実行の行と同じ形）。新しい順に並べると NULL が先頭に来るので、
+    // 値のない行を除いていなければ、18.1・JP の読み取りが null になる
+    await insertLog('18.1', 'JP');
+    const beforeSave = await getSavedMatchIdsStartTime('18.1', 'JP');
+    // c・d には、a・b より新しい時刻を入れる（リージョン・パッチで絞っていなければ、こちらが返る）
+    await saveMatchIdsStartTime(a, 1_700_000_500);
+    await saveMatchIdsStartTime(b, 1_700_000_600);
+    await saveMatchIdsStartTime(c, 1_790_000_000);
+    await saveMatchIdsStartTime(d, 1_790_000_100);
+    const sameKey = await getSavedMatchIdsStartTime('18.1', 'JP');
+    const otherRegion = await getSavedMatchIdsStartTime('18.1', 'KR');
+    const otherPatch = await getSavedMatchIdsStartTime('18.2', 'JP');
+    const noRows = await getSavedMatchIdsStartTime('18.3', 'JP');
+    const { data: rowA, error: rowError } = await admin.from('collection_logs').select('status, match_ids_start_time').eq('id', a).single();
+    const storedA = typeof rowA?.match_ids_start_time === 'string' ? Date.parse(rowA.match_ids_start_time) / 1000 : null;
+    const { data: anonRows, error: anonError } = await anon.from('collection_logs').select('match_ids_start_time');
+    console.warn = originalWarn;
+    const ok = beforeSave === null && sameKey === 1_700_000_600 && otherRegion === 1_790_000_000 && otherPatch === 1_790_000_100 && noRows === null
+      && !rowError && storedA === 1_700_000_500 && rowA?.status === 'running'
+      && !anonError && anonRows?.length === 0
+      && warnings === 0;
+    record('DB-16', ok,
+      `保存の前=${beforeSave} / 18.1 JP=${sameKey} / 18.1 KR=${otherRegion} / 18.2 JP=${otherPatch} / 18.3 JP=${noRows}`
+      + ` / a の行: error=${rowError?.message ?? 'なし'} 値=${storedA} status=${rowA?.status}`
+      + ` / anon: error=${anonError?.message ?? 'なし'} ${anonRows?.length ?? '取得できず'}行 / 警告=${warnings}回`);
   }
 
   const ng = results.filter(r => !r.ok);
