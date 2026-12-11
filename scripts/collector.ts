@@ -54,7 +54,7 @@ export interface RequestStats {
   // 新しいパッチでの打ち切りは、残りに対象パッチの試合があっても取らないので、取りこぼしの回数の上限を見るために分けている
   olderPatchStops:   number; // うち、対象より古いパッチの試合で打ち切った
   newerPatchStops:   number; // うち、対象より新しいパッチの試合で打ち切った
-  unknownPatchStops: number; // うち、新旧を比べられないパッチ（「数字.数字」の形でない）の試合で打ち切った
+  unknownPatchStops: number; // うち、新旧を決められないパッチ（「数字.数字」の形でない、または文字は違うが数字としては同じ）の試合で打ち切った
   earlySurrenders:  number; // うち、リメイクで集計しなかった
   invalidResults:   number; // うち、勝者が1チームでなく集計しなかった
   matchFailures:    number; // うち、取得または処理の失敗
@@ -164,7 +164,8 @@ export async function collectMatches(source: MatchSource, options: CollectOption
       const matchPatch = normalizePatch(match.info.gameVersion);
       if (matchPatch !== patch) {
         const order = comparePatches(matchPatch, patch);
-        if (order === null) requestStats.unknownPatchStops++;
+        // 0 は、文字は違うが数字としては同じパッチ（例: 16.021 と 16.21）。古い・新しいのどちらでもないので、パッチ不明に数える
+        if (order === null || order === 0) requestStats.unknownPatchStops++;
         else if (order < 0) requestStats.olderPatchStops++;
         else requestStats.newerPatchStops++;
         // 古いパッチの試合なら、作られた時刻まで絞り込みを進める（新しいパッチの試合・比べられないパッチでは進めない。
