@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { collectMatches, formatMatchIdsStartTime, formatRequestStats, hasSingleWinningTeam, type MatchSource, type CollectOptions } from './collector';
+import { collectMatches, formatMatchIdsStartTime, formatRequestStats, hasSingleWinningTeam, type MatchSource, type CollectOptions, type RequestStats } from './collector';
 import { buildChampionRows } from './supabaseWriter';
 import type { Roster } from './roster';
 import type { CollectTier } from './rank';
@@ -70,6 +70,11 @@ function options(overrides: Partial<CollectOptions>): CollectOptions {
 // 名簿にいない9人（Gold 相当）で埋めた10人
 const others = (prefix: string) => Array.from({ length: 9 }, (_, i) => `${prefix}-x${i}`);
 
+// 打ち切りの回数だけを取り出す（数える先を、3つまとめて比べるため）
+const patchStops = (stats: RequestStats) => ({
+  older: stats.olderPatchStops, newer: stats.newerPatchStops, unknown: stats.unknownPatchStops,
+});
+
 describe('collectMatches', () => {
   // 名簿に p1〜p3（Platinum）を入れ、p1 → p2 → p3 の順に試合ID一覧を取りに行く
   const threePlayers = () => ({
@@ -124,17 +129,18 @@ describe('collectMatches', () => {
   });
 
   // LOOP-22
-  it.each([
-    ['対象より新しいパッチ', '16.22.1.1', 1_700_000_500_000],
-    ['メジャーが新しいパッチ（マイナーだけを比べると古く見える）', '17.1.1.1', 1_700_000_500_000],
-    ['比べられないパッチ', 'x.y.1.1', 1_700_000_500_000],
-    ['作られた時刻が 0', '16.20.1.1', 0],
-    ['作られた時刻が null', '16.20.1.1', null],
-    ['作られた時刻が数字でない', '16.20.1.1', 'abc'],
-    ['作られた時刻が今より後（2100年）', '16.20.1.1', 4_102_444_800_000],
-    ['ほかのサーバー（KR）', '16.20.1.1', 1_700_000_500_000, 'KR'],
-    ['サーバーが分からない', '16.20.1.1', 1_700_000_500_000, null],
-  ])('%s の試合では、絞り込みを進めない（打ち切りはする）', async (_label, gameVersion, gameCreation, platformId = 'JP1') => {
+  // 最後の列は、打ち切りを数える先（古い・新しい・パッチ不明）。パッチの新旧だけで決まり、作られた時刻やサーバーは関係しない
+  it.each<[string, string, unknown, unknown, 'older' | 'newer' | 'unknown']>([
+    ['対象より新しいパッチ', '16.22.1.1', 1_700_000_500_000, 'JP1', 'newer'],
+    ['メジャーが新しいパッチ（マイナーだけを比べると古く見える）', '17.1.1.1', 1_700_000_500_000, 'JP1', 'newer'],
+    ['比べられないパッチ', 'x.y.1.1', 1_700_000_500_000, 'JP1', 'unknown'],
+    ['作られた時刻が 0', '16.20.1.1', 0, 'JP1', 'older'],
+    ['作られた時刻が null', '16.20.1.1', null, 'JP1', 'older'],
+    ['作られた時刻が数字でない', '16.20.1.1', 'abc', 'JP1', 'older'],
+    ['作られた時刻が今より後（2100年）', '16.20.1.1', 4_102_444_800_000, 'JP1', 'older'],
+    ['ほかのサーバー（KR）', '16.20.1.1', 1_700_000_500_000, 'KR', 'older'],
+    ['サーバーが分からない', '16.20.1.1', 1_700_000_500_000, null, 'older'],
+  ])('%s の試合では、絞り込みを進めない（打ち切りはする）', async (_label, gameVersion, gameCreation, platformId, stopKind) => {
     const source = makeSource(
       { p1: ['other', 'rest'], p2: [] },
       {
@@ -148,7 +154,7 @@ describe('collectMatches', () => {
 
     expect(startTimes(source)).toEqual([['p1', null], ['p2', null], ['p3', null]]);
     expect(result.matchIdsStartTime).toBeNull();
-    expect(result.requestStats.otherPatchStops).toBe(1);
+    expect(patchStops(result.requestStats)).toEqual({ older: 0, newer: 0, unknown: 0, [stopKind]: 1 });
     expect(source.getMatch).toHaveBeenCalledTimes(1); // 残りの rest は取りに行かない
   });
 
@@ -498,37 +504,52 @@ describe('collectMatches', () => {
     expect(result.matchIds).toEqual(['ok1']);
     expect(result.requestStats).toEqual({
       matchIdCalls: 3, matchIdFailures: 1, playersNoNew: 1,
-      matchCalls: 5, otherPatchStops: 1, earlySurrenders: 1, invalidResults: 1, matchFailures: 1,
+      matchCalls: 5, olderPatchStops: 1, newerPatchStops: 0, unknownPatchStops: 0,
+      earlySurrenders: 1, invalidResults: 1, matchFailures: 1,
     });
     expect(source.getMatchIds).toHaveBeenCalledTimes(result.requestStats.matchIdCalls);
     expect(source.getMatch).toHaveBeenCalledTimes(result.requestStats.matchCalls);
   });
 
   // LOOP-19
-  it('対象より新しいパッチの試合で打ち切った場合も、対象外パッチとして数える', async () => {
-    const roster = makeRoster([['p1', 'PLATINUM', 1700]]);
+  it('打ち切りを、古いパッチ・新しいパッチ・パッチ不明に分けて数える', async () => {
+    // 3人がそれぞれ、古い・新しい・比べられないパッチの試合で打ち切られる。どの人も、後ろに対象パッチの試合がある
+    // 新しいパッチだけ2人にして、数える先を取り違えたら回数が合わなくなるようにする
+    const roster = makeRoster([
+      ['p1', 'PLATINUM', 1700], ['p2', 'PLATINUM', 1700], ['p3', 'PLATINUM', 1700], ['p4', 'PLATINUM', 1700],
+    ]);
     const source = makeSource(
-      { p1: ['newer', 'm2'] },
-      { newer: makeMatch(['p1', ...others('newer')], '16.22.1.1'), m2: makeMatch(['p1', ...others('m2')]) },
+      { p1: ['old', 'r1'], p2: ['new1', 'r2'], p3: ['odd', 'r3'], p4: ['new2', 'r4'] },
+      {
+        old:  makeMatch(['p1', ...others('old')], '16.20.1.1'),
+        new1: makeMatch(['p2', ...others('new1')], '16.22.1.1'),
+        odd:  makeMatch(['p3', ...others('odd')], 'x.y.1.1'),
+        new2: makeMatch(['p4', ...others('new2')], '17.1.1.1'),
+        r1: makeMatch(['p1', ...others('r1')]), r2: makeMatch(['p2', ...others('r2')]),
+        r3: makeMatch(['p3', ...others('r3')]), r4: makeMatch(['p4', ...others('r4')]),
+      },
     );
 
     const result = await collectMatches(source, options({
-      roster, seedPools: { PLATINUM: ['p1'], EMERALD: [], DIAMOND: [], MASTER: [] },
+      roster, seedPools: { PLATINUM: ['p4', 'p3', 'p2', 'p1'], EMERALD: [], DIAMOND: [], MASTER: [] },
     }));
 
     expect(result.matchIds).toEqual([]);
-    expect(result.requestStats.otherPatchStops).toBe(1);
-    expect(result.requestStats.matchCalls).toBe(1);
+    expect(patchStops(result.requestStats)).toEqual({ older: 1, newer: 2, unknown: 1 });
+    expect(result.requestStats.matchCalls).toBe(4);
+    expect(source.getMatch.mock.calls.map(c => c[0])).toEqual(['old', 'new1', 'odd', 'new2']); // 後ろの r1〜r4 は取りに行かない
   });
 
   // LOOP-19
   it('リクエストの内訳を1行にし、集計が0試合なら1試合あたりを - にする', () => {
     const stats = {
       matchIdCalls: 3, matchIdFailures: 1, playersNoNew: 1,
-      matchCalls: 5, otherPatchStops: 1, earlySurrenders: 1, invalidResults: 1, matchFailures: 1,
+      matchCalls: 10, olderPatchStops: 2, newerPatchStops: 3, unknownPatchStops: 4,
+      earlySurrenders: 5, invalidResults: 6, matchFailures: 7,
     };
+    // 内訳の数字をすべて別の値にして、項目を取り違えたら文字が合わなくなるようにする（試合詳細の回数とは合わせていない）
     expect(formatRequestStats(stats, 1)).toBe(
-      '試合ID一覧 3回（失敗 1 / 新しい試合なし 1） / 試合詳細 5回（集計 1 / 対象外パッチで打ち切り 1 / リメイク 1 / 勝者が1チームでない 1 / 失敗 1） / 1試合あたり 8.00回',
+      '試合ID一覧 3回（失敗 1 / 新しい試合なし 1） / 試合詳細 10回（集計 1 / 古いパッチで打ち切り 2 / 新しいパッチで打ち切り 3 / パッチ不明で打ち切り 4 / リメイク 5 / 勝者が1チームでない 6 / 失敗 7） / 1試合あたり 13.00回',
     );
     expect(formatRequestStats(stats, 0)).toContain('1試合あたり -回');
   });
