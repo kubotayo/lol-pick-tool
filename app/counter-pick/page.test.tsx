@@ -454,14 +454,18 @@ describe('カウンターピック画面: 絞り込み条件の保存', () => {
       fireEvent.change(searchBox(), { target: { value: 'ガ' } });
       fireEvent.click(await findEnemyChampion(ENEMY_NAME));
       await waitForCounterCalls(1);
+      // 前提: 作り直す前に、検索の文字が入っている（入っていなければ、作り直した後の「空」は何も確かめていない）
+      expect(searchBox().value).toBe('ガ');
       first.unmount();
       calls = [];
 
       render(<CounterPickPage />);
 
       const championsCalls = await waitForChampionsCalls(1);
+      // 遅れて来る /api/counter を待ってから数える（待たずに数えると、呼び出しが来る前に 0回で合格してしまう）
+      await settle();
       // レーンは覚えている（作り直しが効いていることの確認）
-      expect(championsCalls).toHaveLength(1);
+      expect(callsTo('/api/champions')).toHaveLength(1);
       expect(championsCalls[0].searchParams.get('lane')).toBe('MID');
       expect(callsTo('/api/counter')).toHaveLength(0);
       expect(searchBox().value).toBe('');

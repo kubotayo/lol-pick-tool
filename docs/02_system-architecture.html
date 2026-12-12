@@ -84,7 +84,7 @@
     <div class="meta-item"><div class="label">バージョン</div><div class="value">1.14.1</div></div>
     <div class="meta-item"><div class="label">月額コスト見込み</div><div class="value">$0（全て無料枠）</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.5.0)</div><div class="value">Riot API・Data Dragon の使い方・名簿と収集対象ランク（TARGET_TIERS）・API のキャッシュ・API設計書（05）への参照</div></div>
-    <div class="meta-item"><div class="label">更新内容 (1.14.1)</div><div class="value">2026-12-12 「エラー時の動き」に、試合ID一覧・試合詳細の取得失敗の警告の文言と出力先を書いた（今の動きのとおり。テスト仕様書 06 の LOOP-11・12 の期待結果の根拠にするため。動きは変えていない）。ステップ3 の名簿の作成の時間を、約14分から約13分に（定期実行の実測に合わせた）</div></div>
+    <div class="meta-item"><div class="label">更新内容 (1.14.1)</div><div class="value">2026-12-12 「エラー時の動き」に、試合ID一覧・試合詳細の取得失敗の警告の文言と出力先を書いた（今の動きのとおり。テスト仕様書 06 の LOOP-11・12 の期待結果の根拠にするため。動きは変えていない）。Riot API の節とステップ3 の名簿の作成の時間を、約14分から約13分に（定期実行の実測に合わせた）</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.14.0)</div><div class="value">2026-12-12 リクエスト内訳のログの「対象外パッチで打ち切り」を、「古いパッチで打ち切り」「新しいパッチで打ち切り」「パッチ不明で打ち切り」の3つに分けた（2026-12-02 のユーザーの決定。新しいパッチの試合でも打ち切る動きを直すかを決める材料として、新しいパッチでの打ち切りの回数を見るため）。ほかのサーバーの試合は別に数えず、パッチの新旧で同じ3つに入れる。文字は違うが数字としては対象と同じパッチは、パッチ不明に数える（絞り込みを進めない場合の一覧にも、今の動きのとおりに書き足した）。収集の動きは変えていない（ステップ5）</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.13.0)</div><div class="value">2026-11-30 Riot API の呼び出しを見直した（ユーザーの判断。Production Key の申請の前に、キーが変わっても使える形にする）。(1) レート制限の上限を、固定の 1.2秒ではなく、応答ヘッダーから読む。間隔は、応答を待ってからではなく、送った時刻で数える（以前は、応答を待つ分だけ遅く、実測で1回約1.4秒だった）。429 は Retry-After に従う (2) 試合ID一覧を、古いパッチの試合が作られた時刻より後に絞る（以前は、古いパッチの試合の詳細を1人につき1回取ってから打ち切っていて、試合詳細の約16% がこれだった）。覚えた時刻は collection_logs.match_ids_start_time に残し、同じパッチの次の実行が使う（04 v1.10.0。未確定事項 U-01 のユーザーの決定）。ほかのサーバーの試合では、時刻を進めない。ステップ5 に、絞り込みのログ（ループの前と後）と、DB の読み書きに失敗したときの動きを追加</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.12.0)</div><div class="value">2026-11-27 コンポーネント詳細に「利用者のブラウザ」（絞り込み条件を localStorage に保存。01 FR-08）を追加し、フロントエンド参照フローに保存と読み込みを追記（PR #42 の確認でのユーザーの判断。データを置く場所の一覧から漏れないようにするため）。バッチの動きは変えていない</div></div>
@@ -275,7 +275,7 @@
         <ul>
           <li>LEAGUE-V4 <code>/lol/league/v4/entries/RANKED_SOLO_5x5/{tier}/{division}?page={n}</code>: Platinum〜Diamond の段階ごとのプレイヤー一覧（1ページ約205人）。名簿の作成に使う</li>
           <li>LEAGUE-V4 <code>/lol/league/v4/{challenger|grandmaster|master}leagues/by-queue/RANKED_SOLO_5x5</code>: Master 以上のリーグ全員（上の entries は Master 以上に対応していないため）</li>
-          <li>名簿（Platinum 以上の全プレイヤーのランク）の作成: JP で約12万人・約600リクエスト・約14分（2026-11-02 計測）</li>
+          <li>名簿（Platinum 以上の全プレイヤーのランク）の作成: JP で約12万人・約600リクエスト・約13分（定期実行の実測。2026-12-08〜11 の4回で 12分39秒〜12分43秒）</li>
           <li>MATCH-V5 <code>/lol/match/v5/matches/by-puuid/{puuid}/ids?queue=420&amp;count=20</code>: プレイヤーの直近の試合ID（ソロランクのみ・20件）。絞り込みの時刻（データ収集フローのステップ5）があるときは <code>&amp;startTime=エポック秒</code> を付ける。Riot は、<b>終了時刻</b>がこの時刻より後の試合だけを返す（2026-11-29 に実際の試合で確認: 終了の1秒後を渡すと返り、5秒後を渡すと返らない。作成・開始の時刻とは比べていない）</li>
           <li>MATCH-V5 <code>/lol/match/v5/matches/{matchId}</code>: 試合詳細（参加者のチャンピオン・teamPosition・勝敗・アイテム・gameVersion）</li>
           <li>ホスト: LEAGUE-V4 はプラットフォーム（<code>jp1.api.riotgames.com</code>）、MATCH-V5 はルーティング（<code>asia.api.riotgames.com</code>）。対応: jp1・kr → asia／na1 → americas／euw1・eune1 → europe</li>
