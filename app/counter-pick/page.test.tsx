@@ -461,9 +461,8 @@ describe('カウンターピック画面: 絞り込み条件の保存', () => {
 
       render(<CounterPickPage />);
 
+      // waitForChampionsCalls は、1回目が来た後に 100ミリ秒待ってから返る（遅れて来る呼び出しも数えるため）
       const championsCalls = await waitForChampionsCalls(1);
-      // 遅れて来る /api/counter を待ってから数える（待たずに数えると、呼び出しが来る前に 0回で合格してしまう）
-      await settle();
       // レーンは覚えている（作り直しが効いていることの確認）
       expect(callsTo('/api/champions')).toHaveLength(1);
       expect(championsCalls[0].searchParams.get('lane')).toBe('MID');
