@@ -40,8 +40,5 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# 自動進行モードの作業終了報告（残す記録は work-log に書く）
-/work-report/
-
 # Claude Code の個人設定
 .claude/settings.local.json
