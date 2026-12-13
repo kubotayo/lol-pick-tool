@@ -328,11 +328,20 @@ describe('collectMatches', () => {
   it('試合詳細の取得に失敗しても、次の試合に進む', async () => {
     const roster = makeRoster([['p1', 'PLATINUM', 1700]]);
     const source = makeSource({ p1: ['missing', 'm2'] }, { m2: makeMatch(['p1', ...others('m2')]) });
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const result = await collectMatches(source, options({ roster, seedPools: { PLATINUM: ['p1'], EMERALD: [], DIAMOND: [], MASTER: [] } }));
+    const warnings = warn.mock.calls;
+    warn.mockRestore();
 
+    // 失敗した試合は集計・処理済みに入れず、次の試合は取りに行く
+    expect(source.getMatch.mock.calls.map(c => c[0])).toEqual(['missing', 'm2']);
     expect(result.matchIds).toEqual(['m2']);
+    expect(result.requestStats.matchFailures).toBe(1);
+    // 警告は console.warn（標準エラー出力）に、失敗した試合ID を付けて1回だけ出す
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0][0]).toBe('[collect] 試合詳細取得失敗 missing:');
+    expect(warnings[0][1]).toBeInstanceOf(Error);
   });
 
   // LOOP-05
@@ -395,16 +404,25 @@ describe('collectMatches', () => {
 
   // LOOP-11（02 エラー時の動き。旧 06 Q-4）
   it('試合ID一覧の取得に失敗したプレイヤーは飛ばして、次のプレイヤーに進む', async () => {
-    const roster = makeRoster([['p1', 'PLATINUM', 1700], ['p2', 'PLATINUM', 1700]]);
+    // 失敗するプレイヤーの PUUID は 8文字より長くして、警告に先頭の8文字だけが出ることを確かめる
+    const failing = 'abcdefgh-rest-of-puuid';
+    const roster = makeRoster([[failing, 'PLATINUM', 1700], ['p2', 'PLATINUM', 1700]]);
     const source = makeSource({ p2: ['m2'] }, { m2: makeMatch(['p2', ...others('m2')]) });
     source.getMatchIds.mockRejectedValueOnce(new Error('500'));
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    // 末尾から使うので p1 が先
-    const result = await collectMatches(source, options({ roster, seedPools: { PLATINUM: ['p2', 'p1'], EMERALD: [], DIAMOND: [], MASTER: [] } }));
+    // 末尾から使うので failing が先
+    const result = await collectMatches(source, options({ roster, seedPools: { PLATINUM: ['p2', failing], EMERALD: [], DIAMOND: [], MASTER: [] } }));
+    const warnings = warn.mock.calls;
+    warn.mockRestore();
 
-    expect(source.getMatchIds.mock.calls.map(c => c[0])).toEqual(['p1', 'p2']);
+    expect(source.getMatchIds.mock.calls.map(c => c[0])).toEqual([failing, 'p2']);
     expect(result.matchIds).toEqual(['m2']);
+    expect(result.requestStats.matchIdFailures).toBe(1);
+    // 警告は console.warn（標準エラー出力）に、PUUID の先頭8文字だけを付けて1回だけ出す
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0][0]).toBe('[collect] 試合ID取得失敗 PUUID=abcdefgh...:');
+    expect(warnings[0][1]).toBeInstanceOf(Error);
   });
 
   // LOOP-18
