@@ -3,7 +3,7 @@
 // 期待結果は設計書（03 の 2章・5章、05 の 5章）から決めている
 //
 // 画面の部品の探し方: 「現在の設定」は、名前が「現在の設定」の group。中の値は span の文字で読む（07 の 8章 T-10）
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,25 +55,48 @@ async function settle(): Promise<void> {
   });
 }
 
-// 「現在の設定」の中の値を、表示の順に返す
-function shownSettings(): string[] {
-  const group = screen.getByRole('group', { name: '現在の設定' });
-  return Array.from(group.querySelectorAll('span')).map((span) => span.textContent ?? '');
+// 「現在の設定」の中の値を、表示の順に返す。span の外に余分な文字（レーンなど）があれば、ここで不合格にする
+function settingsIn(container: HTMLElement): string[] {
+  const group = within(container).getByRole('group', { name: '現在の設定' });
+  const values = Array.from(group.querySelectorAll('span')).map((span) => span.textContent ?? '');
+  expect(group.textContent).toBe(`現在の設定${values.join('')}`);
+  return values;
 }
 
-// エラーの表示がないこと（07 の 8章 T-8 と同じ判定）
-function expectNoErrorShown(): void {
+function shownSettings(): string[] {
+  return settingsIn(document.body);
+}
+
+// main の中の、「現在の設定」より前の文字（03 の 2章のモックアップの文言）
+const MAIN_TEXT_BEFORE_SETTINGS =
+  'Champion Selection Assistant何をしますか？使用したい機能を選んでください'
+  + '⚔️先出しピックレーンを選んで強いチャンピオンを確認'
+  + '🛡️カウンターピック相手を選んでカウンターを確認';
+
+// main の文字の全体を比べる（どんな文言でも、余分な表示があれば不合格にするため）
+function expectMainText(settings: string[]): void {
+  expect(screen.getByRole('main').textContent).toBe(`${MAIN_TEXT_BEFORE_SETTINGS}現在の設定${settings.join('')}`);
+}
+
+// エラーの表示がないこと: alert がなく、main の文字が決まった文言と「現在の設定」だけ
+function expectNoErrorShown(settings: string[]): void {
   expect(screen.queryAllByRole('alert')).toHaveLength(0);
-  expect(document.body.textContent ?? '').not.toMatch(/エラー|失敗|できません|error|failed/i);
+  expectMainText(settings);
 }
 
 describe('トップページの「現在の設定」（03 の 2章 SCR-01）', () => {
+  let consoleError: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     localStorage.clear();
+    // React の警告（ハイドレーションの食い違い・描画中の例外など）は console.error に出る
+    consoleError = vi.spyOn(console, 'error');
     installFetchMock(() => jsonResponse(PATCHES));
   });
 
   afterEach(() => {
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
     cleanup();
     vi.unstubAllGlobals();
     localStorage.clear();
@@ -115,7 +138,7 @@ describe('トップページの「現在の設定」（03 の 2章 SCR-01）', (
     });
     await settle();
     expect(shownSettings()).toStrictEqual(['● NA', 'Patch -', '全体']);
-    expectNoErrorShown();
+    expectNoErrorShown(['● NA', 'Patch -', '全体']);
   });
 
   it('TP-05 パッチの一覧が空のとき、パッチは「Patch -」で、エラーは表示しない', async () => {
@@ -126,7 +149,7 @@ describe('トップページの「現在の設定」（03 の 2章 SCR-01）', (
     });
     await settle();
     expect(shownSettings()).toStrictEqual(['● JP', 'Patch -', 'Platinum+']);
-    expectNoErrorShown();
+    expectNoErrorShown(['● JP', 'Patch -', 'Platinum+']);
   });
 
   it.each([
@@ -155,10 +178,14 @@ describe('トップページの「現在の設定」（03 の 2章 SCR-01）', (
     const html = renderToString(<Home />);
     const container = document.createElement('div');
     container.innerHTML = html;
-    const group = container.querySelector('[role="group"][aria-label="現在の設定"]');
-    expect(group).not.toBeNull();
-    const shown = Array.from(group?.querySelectorAll('span') ?? []).map((span) => span.textContent ?? '');
-    expect(shown).toStrictEqual(['Patch -']);
+    // 名前（aria-labelledby）を引けるように、文書につないでから探す
+    document.body.appendChild(container);
+    // group がなければ、getByRole が例外を投げて不合格になる
+    try {
+      expect(settingsIn(container)).toStrictEqual(['Patch -']);
+    } finally {
+      container.remove();
+    }
   });
 
   it('TP-08 機能を選ぶ2つのリンクがある', async () => {
