@@ -50,7 +50,11 @@ export interface RequestStats {
   matchIdFailures:  number; // うち失敗
   playersNoNew:     number; // うち、新しい試合が1つもなかったプレイヤー
   matchCalls:       number; // 試合詳細の取得
-  otherPatchStops:  number; // うち、対象パッチ以外（古い・新しいの両方）の試合で打ち切った
+  // 対象パッチ以外の試合で打ち切った回数。パッチの新旧で3つに分ける（どれか1つにだけ数える。サーバーは問わない）
+  // 新しいパッチでの打ち切りは、残りに対象パッチの試合があっても取らないので、取りこぼしの回数の上限を見るために分けている
+  olderPatchStops:   number; // うち、対象より古いパッチの試合で打ち切った
+  newerPatchStops:   number; // うち、対象より新しいパッチの試合で打ち切った
+  unknownPatchStops: number; // うち、新旧を決められないパッチ（「数字.数字」の形でない、または文字は違うが数字としては同じ）の試合で打ち切った
   earlySurrenders:  number; // うち、リメイクで集計しなかった
   invalidResults:   number; // うち、勝者が1チームでなく集計しなかった
   matchFailures:    number; // うち、取得または処理の失敗
@@ -90,7 +94,8 @@ export async function collectMatches(source: MatchSource, options: CollectOption
   const rankTierCounts: Record<string, number> = {};
   const requestStats: RequestStats = {
     matchIdCalls: 0, matchIdFailures: 0, playersNoNew: 0,
-    matchCalls: 0, otherPatchStops: 0, earlySurrenders: 0, invalidResults: 0, matchFailures: 0,
+    matchCalls: 0, olderPatchStops: 0, newerPatchStops: 0, unknownPatchStops: 0,
+    earlySurrenders: 0, invalidResults: 0, matchFailures: 0,
   };
   const collected = (): Record<CollectTier, number> => {
     const result = { PLATINUM: 0, EMERALD: 0, DIAMOND: 0, MASTER: 0 };
@@ -158,13 +163,16 @@ export async function collectMatches(source: MatchSource, options: CollectOption
       // （休止中のプレイヤーで20試合分のリクエストを無駄にし、そのランクが選ばれ続けるのを防ぐ）
       const matchPatch = normalizePatch(match.info.gameVersion);
       if (matchPatch !== patch) {
-        requestStats.otherPatchStops++;
+        const order = comparePatches(matchPatch, patch);
+        // 0 は、文字は違うが数字としては同じパッチ（例: 16.021 と 16.21）。古い・新しいのどちらでもないので、パッチ不明に数える
+        if (order === null || order === 0) requestStats.unknownPatchStops++;
+        else if (order < 0) requestStats.olderPatchStops++;
+        else requestStats.newerPatchStops++;
         // 古いパッチの試合なら、作られた時刻まで絞り込みを進める（新しいパッチの試合・比べられないパッチでは進めない。
         // 進めると、その前に作られた対象パッチの試合まで外してしまうため）
         // 作られた時刻が正の数でない・今より後（壊れた値）のときも進めない。今より後の時刻で絞ると、残りの一覧がすべて空になるため
         // ほかのサーバーの試合でも進めない。パッチが入る時刻はサーバーごとに違うので、ほかのサーバーの古いパッチの試合が、
         // 対象のサーバーに新しいパッチが入った後に作られていることがあるため（覚えた時刻は次の実行でも使うので、誤ると影響が残る）
-        const order = comparePatches(matchPatch, patch);
         const createdAt = Math.floor(match.info.gameCreation / 1000);
         const isTargetPlatform = match.info.platformId === options.platformId;
         if (order !== null && order < 0 && isTargetPlatform && Number.isFinite(createdAt) && createdAt > 0 && createdAt <= Date.now() / 1000) {
@@ -227,7 +235,8 @@ export async function collectMatches(source: MatchSource, options: CollectOption
 export function formatRequestStats(stats: RequestStats, totalMatches: number): string {
   const perMatch = totalMatches > 0 ? ((stats.matchIdCalls + stats.matchCalls) / totalMatches).toFixed(2) : '-';
   return `試合ID一覧 ${stats.matchIdCalls}回（失敗 ${stats.matchIdFailures} / 新しい試合なし ${stats.playersNoNew}）`
-    + ` / 試合詳細 ${stats.matchCalls}回（集計 ${totalMatches} / 対象外パッチで打ち切り ${stats.otherPatchStops}`
+    + ` / 試合詳細 ${stats.matchCalls}回（集計 ${totalMatches} / 古いパッチで打ち切り ${stats.olderPatchStops}`
+    + ` / 新しいパッチで打ち切り ${stats.newerPatchStops} / パッチ不明で打ち切り ${stats.unknownPatchStops}`
     + ` / リメイク ${stats.earlySurrenders} / 勝者が1チームでない ${stats.invalidResults} / 失敗 ${stats.matchFailures}）`
     + ` / 1試合あたり ${perMatch}回`;
 }

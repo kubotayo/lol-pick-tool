@@ -117,8 +117,22 @@ describe('aggregateMatch（複数のランク帯への加算）', () => {
     const rows = buildChampionRows(agg.championStats).filter(r => r.champion_id === 1);
     expect(rows.map(r => r.rank_tier).sort()).toEqual(['all', 'diamond_plus', 'platinum_plus']);
     expect(rows.every(r => r.games_played === 1 && r.wins === 1)).toBe(true);
-    expect(buildCounterRows(agg.counterStats)).toHaveLength(6); // 2人 × 3ランク帯
-    expect(buildItemRows(agg.itemBuildStats)).toHaveLength(3);  // アイテムがある1人 × 3ランク帯
+    // 負けた側も、3つのランク帯に 1試合・0勝で入る
+    const loserRows = buildChampionRows(agg.championStats).filter(r => r.champion_id === 99);
+    expect(loserRows.map(r => r.rank_tier).sort()).toEqual(['all', 'diamond_plus', 'platinum_plus']);
+    expect(loserRows.every(r => r.games_played === 1 && r.wins === 0)).toBe(true);
+    // counter_stats は 2人 × 3ランク帯。どのランク帯にも、勝った側（1 対 99）と負けた側（99 対 1）の行が同じ値で入る
+    const tiers = ['all', 'diamond_plus', 'platinum_plus'];
+    const byTier = <T extends { rank_tier: string; champion_id: number }>(a: T, b: T) =>
+      a.rank_tier.localeCompare(b.rank_tier) || a.champion_id - b.champion_id;
+    expect(buildCounterRows(agg.counterStats).sort(byTier)).toEqual(tiers.flatMap(rank_tier => [
+      { champion_id: 1,  enemy_champion_id: 99, lane: 'MID', rank_tier, games_played: 1, wins: 1 },
+      { champion_id: 99, enemy_champion_id: 1,  lane: 'MID', rank_tier, games_played: 1, wins: 0 },
+    ]));
+    // item_build_stats は、アイテムがある1人 × 3ランク帯
+    expect(buildItemRows(agg.itemBuildStats).sort(byTier)).toEqual(tiers.map(rank_tier => (
+      { champion_id: 1, lane: 'MID', item_ids: '3031,3153', rank_tier, games_played: 1, wins: 1 }
+    )));
   });
 
   it('対象パッチ以外の試合は加算しない', () => {

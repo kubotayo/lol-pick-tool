@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import AppHeader from '@/components/AppHeader';
+import CurrentSettings from '@/components/CurrentSettings';
 
 export default function Home() {
   return (
@@ -34,12 +35,7 @@ export default function Home() {
           </Link>
         </div>
 
-        <div className="mt-10 rounded-lg px-6 py-3 flex gap-6 items-center text-xs"
-          style={{ background: '#111827' }}>
-          <span style={{ color: '#4ade80' }}>● JP</span>
-          <span style={{ color: '#9ca3af' }}>Patch 14.21</span>
-          <span style={{ color: '#9ca3af' }}>Diamond+</span>
-        </div>
+        <CurrentSettings />
       </main>
     </div>
   );

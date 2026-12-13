@@ -1,5 +1,5 @@
 // 名簿: Platinum 以上の全プレイヤーのランク（puuid → ランク）
-// 試合に出た10人の平均ランクを出すために、バッチの最初に1回だけ作る（JP で約600リクエスト・約14分）
+// 試合に出た10人の平均ランクを出すために、バッチの最初に1回だけ作る（JP で約600リクエスト・約13分）
 import type { RiotClient } from './riotClient';
 import { rankToPoints, pointsToCollectTier, type CollectTier } from './rank';
 
