@@ -294,7 +294,7 @@
   <!-- 6. テスト項目（画面） -->
   <div class="section">
     <div class="section-header"><div class="section-num">6</div><h2>テスト項目（画面）</h2></div>
-    <p>TP-01〜08 は、どの項目でも、テストのあいだに <code>console.error</code> が1回も呼ばれないことを確かめる（React の警告と、描画中の例外に気づくため）。</p>
+    <p>TP-01〜08 は、どの項目でも、画面を開いてから外す（アンマウント）までに <code>console.error</code> が1回も呼ばれないことを確かめる（React の警告と、描画中の例外に気づくため）。</p>
     <p><code>/api/patches</code> は <code>["16.23","16.22","16.21"]</code> を返す。「クエリ」は <code>fetch</code> に渡された URL のクエリパラメーター。レーンの選択は、<code>/api/champions</code>（相手を選んだ後は <code>/api/counter</code>）の <code>lane</code> で判定する（選択中のタブの色は BR-01〜08）。画面の部品の探し方は 8章 T-3。</p>
 
     <h3>6.1 先出しピック画面（FP）— <code>app/first-pick/page.test.tsx</code></h3>
@@ -492,7 +492,7 @@
       <tr><td>B-au</td><td>パッチを取得できないときに「エラー」と出す</td><td>TP-04</td><td>2026-12-13 NG（TP-04 だけ）</td></tr>
       <tr><td>B-av</td><td>リージョンを、固定の文字「JP」にする</td><td>TP-02・04</td><td>2026-12-13 NG（TP-02・04）</td></tr>
       <tr><td>B-aw</td><td><code>CurrentSettings</code> が <code>/api/champions</code> も呼ぶ</td><td>TP-06</td><td>2026-12-13 NG（TP-06 の3とおり）</td></tr>
-      <tr><td>B-ax</td><td><code>CurrentSettings</code> が、レーンを <code>span</code> でない要素（<code>div</code>）で出す</td><td>TP-02 ほか（group の文字の全体）</td><td>2026-12-13 NG（TP-01〜06。TP-07・08 は合格（読み終える前は出さない変え方のため））</td></tr>
+      <tr><td>B-ax</td><td><code>CurrentSettings</code> が、レーンを <code>span</code> でない要素（<code>div</code>）で出す</td><td>TP-02 ほか（group の文字の全体）</td><td>2026-12-13 NG（TP-01〜06。TP-07 は、読み終える前は出さない変え方のため合格。TP-08 は、リンクの <code>href</code> だけを見るので合格）</td></tr>
       <tr><td>B-ay</td><td>パッチを取得できないときに、group の外に「パッチを読み込めませんでした」と出す（<code>role="alert"</code> なし）</td><td>TP-04（<code>main</code> の文字の全体）</td><td>2026-12-13 NG（TP-04 だけ）</td></tr>
       <tr><td>B-az</td><td><code>CurrentSettings</code> が、読み終えた後に <code>console.error</code> を呼ぶ</td><td>TP-01〜06・08</td><td>2026-12-13 NG（TP-01〜06・08（TP-07 は、読み終える前の描画だけなので合格））</td></tr>
     </table>

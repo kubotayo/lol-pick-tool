@@ -95,11 +95,14 @@ describe('トップページの「現在の設定」（03 の 2章 SCR-01）', (
   });
 
   afterEach(() => {
-    expect(consoleError).not.toHaveBeenCalled();
-    consoleError.mockRestore();
+    // 後始末を先に済ませてから判定する（判定が先だと、失敗したときに画面と差し替えが次のテストに残る）。
+    // 画面を外すとき（アンマウント）に出る警告も数える
     cleanup();
+    const errorCalls = consoleError.mock.calls.length;
+    consoleError.mockRestore();
     vi.unstubAllGlobals();
     localStorage.clear();
+    expect(errorCalls).toBe(0);
   });
 
   it('TP-01 保存値がないとき、既定のリージョン・ランク帯と、最新のパッチを表示する', async () => {
