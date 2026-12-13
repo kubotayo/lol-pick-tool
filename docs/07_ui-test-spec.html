@@ -67,9 +67,10 @@
   <h1>画面テスト仕様書</h1>
   <div class="meta-grid">
     <div class="meta-item"><div class="label">作成日</div><div class="value">2026-11-27</div></div>
-    <div class="meta-item"><div class="label">バージョン</div><div class="value">1.3.7</div></div>
-    <div class="meta-item"><div class="label">対象</div><div class="value">絞り込み条件の保存、API から取得できないときの表示、カウンターデータがないときの文言（lib/filterStorage.ts・lib/useSavedFilters.ts・lib/useApiList.ts・先出しピック画面・カウンターピック画面）</div></div>
-    <div class="meta-item"><div class="label">根拠とする設計書</div><div class="value">01 v1.10.0 / 03 v1.3.4</div></div>
+    <div class="meta-item"><div class="label">バージョン</div><div class="value">1.4.0</div></div>
+    <div class="meta-item"><div class="label">対象</div><div class="value">絞り込み条件の保存、API から取得できないときの表示、カウンターデータがないときの文言、トップページの「現在の設定」（lib/filterStorage.ts・lib/useSavedFilters.ts・lib/useApiList.ts・先出しピック画面・カウンターピック画面・トップページ）</div></div>
+    <div class="meta-item"><div class="label">根拠とする設計書</div><div class="value">01 v1.10.1 / 03 v1.4.0</div></div>
+    <div class="meta-item"><div class="label">更新内容 (1.4.0)</div><div class="value">2026-12-13 03 v1.4.0 の SCR-01「現在の設定」のテスト TP-01〜08（<code>app/page.test.tsx</code>）を追加。1章の対象外からトップページを外した。8章に T-10、G-1・G-5 は設計書を直して解消（01 v1.10.1・03 v1.4.0）。9章に B-aq〜B-aw</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.3.7)</div><div class="value">2026-12-12 既存の項目を、06 の 2.5 の A-10〜A-12 で見直した（reviewer の確認）。CP-13 は、作り直す前に検索の文字が入ったことを前提として確かめ、作り直した後は、待った後に <code>/api/champions</code> の回数も数え直す（テストも直した。<code>/api/counter</code> の回数は、前から 100ミリ秒待ってから数えていて、判定方法にそのことを書いた）。CP-31 に、<code>platinum_plus</code> の1とおりは既定値と同じであることの注。HK-20・FS-21・FS-31 の前提に、保存値の具体的な値。BR-01〜08 は、A-10〜A-12 に反する点はなかった。MT-02（検索の文字が入ったことを見てから読み込み直す）と MT-04（カウンターピックでは別のレーンを押す）の手順の見直しは、手動のテストのやり直しが要るので、この版では直していない</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.3.6)</div><div class="value">2026-12-05 2.5 の A-7 に、条件を変えた直後に Chrome を終了した場合の確認の結果を書いた（アプリにふつうの終了を頼んだ場合は残った。SIGTERM で終了させた場合は、残らないことがあった）。項目と判定は変えていない</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.3.5)</div><div class="value">2026-12-03 BR-08 の結果を記入（スクリプトの判定と「判定方法」列は、同じ日にレビューで確認。待つ上限を90秒にした分も確認済み）。3章の注の、BR を通した日を直した</div></div>
@@ -96,11 +97,11 @@
   <!-- 1. 目的と範囲 -->
   <div class="section">
     <div class="section-header"><div class="section-num">1</div><h2>目的と範囲</h2></div>
-    <p>先出しピック画面とカウンターピック画面が、前回選んだ絞り込み条件（レーン・ランク帯・リージョン）を覚え、01 FR-08 の受け入れ条件 (1)〜(5) と 03 の 5章のとおりに動くことを確かめる。あわせて、API から取得できないときに 03 の 6章のとおりに表示することと、カウンターデータがないときの文言（03 SCR-03/04 のアノテーション 5）を確かめる。</p>
+    <p>先出しピック画面とカウンターピック画面が、前回選んだ絞り込み条件（レーン・ランク帯・リージョン）を覚え、01 FR-08 の受け入れ条件 (1)〜(5) と 03 の 5章のとおりに動くことを確かめる。あわせて、API から取得できないときに 03 の 6章のとおりに表示することと、カウンターデータがないときの文言（03 SCR-03/04 のアノテーション 5）、トップページの「現在の設定」（03 SCR-01 のアノテーション 2）を確かめる。</p>
     <table>
       <tr><th style="width:120px">区分</th><th>内容</th></tr>
-      <tr><td>対象</td><td>01 FR-08（関連: FR-03 パッチ・FR-04 ランク帯・FR-05 地域・FR-13 カウンターピックのフィルター）、03 の 5.1〜5.5・6.1・6.2、SCR-02 のアノテーション 1・2・6、SCR-03/04 のアノテーション 1・5（カウンターデータがないときの文言と <code>min_games</code>）・6</td></tr>
-      <tr><td>対象外</td><td>API Routes の入力チェックと応答（05 の範囲。<code>app/api/</code> の自動テスト）／チャンピオンの一覧・Tier の表示（FR-02・06・12・14。順位の数え方だけは FP-20 で確かめる）／トップページの「現在の設定」の表示／別のブラウザ・PC への引き継ぎ（01 スコープ外）／バッチ（06）</td></tr>
+      <tr><td>対象</td><td>01 FR-08（関連: FR-03 パッチ・FR-04 ランク帯・FR-05 地域・FR-13 カウンターピックのフィルター）、03 の 5.1〜5.5・6.1・6.2、SCR-02 のアノテーション 1・2・6、SCR-03/04 のアノテーション 1・5（カウンターデータがないときの文言と <code>min_games</code>）・6、SCR-01 のアノテーション 1・2</td></tr>
+      <tr><td>対象外</td><td>API Routes の入力チェックと応答（05 の範囲。<code>app/api/</code> の自動テスト）／チャンピオンの一覧・Tier の表示（FR-02・06・12・14。順位の数え方だけは FP-20 で確かめる）／別のブラウザ・PC への引き継ぎ（01 スコープ外）／バッチ（06）</td></tr>
     </table>
   </div>
 
@@ -198,8 +199,12 @@
       <tr><td>03 6.2 モジュール（<code>useApiList</code>）</td><td>AL-01〜06</td></tr>
       <tr><td>SCR-02 アノテーション 6（順位）</td><td>FP-20</td></tr>
       <tr><td>SCR-03/04 アノテーション 5（カウンターデータがないときの文言）</td><td>CP-31</td></tr>
+      <tr><td>SCR-01 アノテーション 2（現在の設定: 覚えた値・既定値）</td><td>TP-01〜03・07</td></tr>
+      <tr><td>SCR-01 アノテーション 2（パッチを取得できない・空）</td><td>TP-04・05</td></tr>
+      <tr><td>SCR-01 アノテーション 2（読むだけで書き換えない・API は <code>/api/patches</code> の1回）</td><td>TP-06</td></tr>
+      <tr><td>SCR-01 アノテーション 1（機能選択カード）</td><td>TP-08（リンク先だけ。見た目は確かめていない）</td></tr>
     </table>
-    <p>項目の数: 自動 113（FS 32・HK 21・AL 6・FP 23・CP 31）、ブラウザ 8（BR）、手動 4（MT-01〜04）。03 の 6章の表示は、ブラウザと手動の項目を作っていない（3章）。1つの項目に入力が複数ある場合（「〜とおり」と書いたもの）は、vitest では入力ごとに1件と数えられる。</p>
+    <p>項目の数: 自動 121（FS 32・HK 21・AL 6・FP 23・CP 31・TP 8）、ブラウザ 8（BR）、手動 4（MT-01〜04）。03 の 6章の表示は、ブラウザと手動の項目を作っていない（3章）。1つの項目に入力が複数ある場合（「〜とおり」と書いたもの）は、vitest では入力ごとに1件と数えられる。</p>
   </div>
 
   <!-- 5. テスト項目（単体） -->
@@ -354,6 +359,18 @@
       <tr><td class="id">CP-30</td><td><span class="badge p2">P2</span></td><td>状態遷移</td><td><code>/api/counter</code> が常に 500。「ガレン」を押し、文言が出た後に、もう一度「ガレン」を押す。その後「レネクトン」を押す</td><td>「ガレン」の押し直しの後: <code>/api/counter</code> の呼び出しは1回のまま。「レネクトン」の後: 合計2回で、2回目の <code>enemy_champion_id</code> は <code>58</code></td><td>押し直しの後に 100ミリ秒待ってから、回数を 1 と比べる</td><td>03 6.1 箇条書き（同じ相手の押し直しでは取り直さない）</td><td><span class="badge auto">自動</span></td><td></td></tr>
       <tr><td class="id">CP-31</td><td><span class="badge p2">P2</span></td><td>同値（許可値の全部）</td><td>保存値のランク帯が次のどれか（4とおり）: <code>all</code>／<code>platinum_plus</code>／<code>diamond_plus</code>／<code>master_plus</code>（レーン <code>TOP</code>・リージョン <code>JP</code>）。<code>/api/counter</code> が空の配列を返す。画面を開き、「ガレン」を押す</td><td>「データが不足」を含む <code>p</code> 要素の文字を並べた配列が、順に「データが不足しています（試合数200未満）」／「…（試合数200未満）」／「…（試合数100未満）」／「…（試合数50未満）」の1件だけ。<code>/api/counter</code> の呼び出しの <code>tier</code> が保存値のランク帯で、<code>min_games</code> のパラメーターがない（API がランク帯の既定値を使うので、文言の数字と合う）。<code>role="alert"</code> の要素がない</td><td><code>/api/counter</code> が1回呼ばれるまで待ち、さらに 100ミリ秒待ってから比べる。4とおりのうち <code>platinum_plus</code> は既定のランク帯と同じなので、この1とおりだけでは、保存値を読んだことは見分けられない（ほかの3とおりで見分ける）</td><td>03 SCR-03/04 アノテーション 5（文言・<code>min_games</code> を渡さない）、05 2.1</td><td><span class="badge auto">自動</span></td><td></td></tr>
     </table></div>
+    <h3>6.3 トップページ（TP）— <code>app/page.test.tsx</code></h3>
+    <div class="table-wrap"><table>
+      <tr><th>ID</th><th>優先</th><th>技法</th><th>前提・入力</th><th>期待結果</th><th>判定方法</th><th>根拠</th><th>自動テスト</th><th>結果</th></tr>
+      <tr><td class="id">TP-01</td><td><span class="badge p1">P1</span></td><td>同値</td><td>保存値なし。トップページを開く</td><td>「現在の設定」の値は、順に「● JP」「Patch 16.23」「Platinum+」の3つだけ</td><td>「現在の設定」（名前が「現在の設定」の <code>role="group"</code>。8章 T-10）の中の <code>span</code> の文字を、表示の順の配列にして、配列ごと比べる（<code>toStrictEqual</code>）。その値になるまで待ち、さらに 100ミリ秒待ってからもう一度比べる（後から別の値に変わらないこと）</td><td>03 SCR-01 アノテーション 2、5.1、01 FR-03・04・05</td><td><span class="badge auto">自動</span></td><td></td></tr>
+      <tr><td class="id">TP-02</td><td><span class="badge p1">P1</span></td><td>同値</td><td>保存値 <code>{"v":1,"lane":"SUP","region":"KR","tier":"master_plus"}</code>。トップページを開く</td><td>「現在の設定」の値は、順に「● KR」「Patch 16.23」「Master+」の3つだけ（レーンの SUP は出ない）</td><td>「現在の設定」（名前が「現在の設定」の <code>role="group"</code>。8章 T-10）の中の <code>span</code> の文字を、表示の順の配列にして、配列ごと比べる（<code>toStrictEqual</code>）。待ち方は TP-01 と同じ。前提のレーン・リージョン・ランク帯は、どれも既定値（MID・JP・platinum_plus）と違う値（06 の 2.5 A-10）</td><td>03 SCR-01 アノテーション 2、5章</td><td><span class="badge auto">自動</span></td><td></td></tr>
+      <tr><td class="id">TP-03</td><td><span class="badge p2">P2</span></td><td>同値</td><td>保存値 <code>{"v":1,"lane":"MID","region":"XX","tier":"diamond_plus"}</code>（リージョンだけ許可値にない）</td><td>「現在の設定」の値は、順に「● JP」「Patch 16.23」「Diamond+」の3つだけ（リージョンだけ既定値）</td><td>「現在の設定」（名前が「現在の設定」の <code>role="group"</code>。8章 T-10）の中の <code>span</code> の文字を、表示の順の配列にして、配列ごと比べる（<code>toStrictEqual</code>）</td><td>03 SCR-01 アノテーション 2、5.3（3行目）</td><td><span class="badge auto">自動</span></td><td></td></tr>
+      <tr><td class="id">TP-04</td><td><span class="badge p1">P1</span></td><td>エラー推測</td><td>保存値 <code>{"v":1,"lane":"MID","region":"NA","tier":"all"}</code>。<code>/api/patches</code> が HTTP 500 を返す</td><td>「現在の設定」の値は、順に「● NA」「Patch -」「全体」の3つだけ。エラーの表示はない</td><td><code>/api/patches</code> が1回呼ばれるまで待ち、さらに 100ミリ秒待ってから、「現在の設定」（名前が「現在の設定」の <code>role="group"</code>。8章 T-10）の中の <code>span</code> の文字を、表示の順の配列にして、配列ごと比べる（<code>toStrictEqual</code>）。エラーの表示がないことは、<code>role="alert"</code> の要素が 0個で、画面の文字に「エラー・失敗・できません・error・failed」がないことで判定する（8章 T-8 と同じ）</td><td>03 SCR-01 アノテーション 2</td><td><span class="badge auto">自動</span></td><td></td></tr>
+      <tr><td class="id">TP-05</td><td><span class="badge p2">P2</span></td><td>境界値</td><td>保存値なし。<code>/api/patches</code> が空の配列 <code>[]</code> を返す</td><td>「現在の設定」の値は、順に「● JP」「Patch -」「Platinum+」の3つだけ。エラーの表示はない</td><td>TP-04 と同じ</td><td>03 SCR-01 アノテーション 2</td><td><span class="badge auto">自動</span></td><td></td></tr>
+      <tr><td class="id">TP-06</td><td><span class="badge p1">P1</span></td><td>同値（3とおり）</td><td>次の3とおりで、トップページを開く: (a) 保存値なし (b) 保存値 <code>{"v":1,"lane":"JG","region":"EUW","tier":"diamond_plus"}</code> (c) 使えない保存値 <code>{"v":2,"region":"KR"}</code></td><td><code>localStorage</code> への書き込み・削除は 0回で、キー <code>lol-pick-tool:filters</code> の値は開く前と同じ文字列のまま（(a) はキーがないまま）。呼ばれた API は <code>/api/patches</code> の1回だけ（<code>/api/champions</code>・<code>/api/counter</code> は 0回）</td><td>「現在の設定」の値が3つになるまで待ち、さらに 100ミリ秒待ってから: <code>Storage.prototype.setItem</code>・<code>removeItem</code> のスパイの呼び出しが 0回、<code>localStorage.getItem</code> の値が開く前の文字列と等しい（(a) は <code>null</code>）、<code>fetch</code> に渡された URL のパスの配列が <code>["/api/patches"]</code> と等しい</td><td>03 SCR-01 アノテーション 2、5.2</td><td><span class="badge auto">自動</span></td><td></td></tr>
+      <tr><td class="id">TP-07</td><td><span class="badge p2">P2</span></td><td>状態遷移</td><td>保存値 <code>{"v":1,"lane":"MID","region":"KR","tier":"master_plus"}</code>。保存値を読み終える前の描画（サーバーで描く HTML。<code>renderToString</code>）</td><td>「現在の設定」の値は「Patch -」の1つだけ（リージョン・ランク帯は、既定値も保存値も出ない）</td><td><code>renderToString</code> の HTML を要素に読み込み、「現在の設定」の <code>role="group"</code> があること（なければ NG）を確かめてから、中の <code>span</code> の文字の配列が <code>["Patch -"]</code> と等しいことを比べる</td><td>03 SCR-01 アノテーション 2</td><td><span class="badge auto">自動</span></td><td></td></tr>
+      <tr><td class="id">TP-08</td><td><span class="badge p3">P3</span></td><td>同値</td><td>保存値なし。トップページを開く</td><td>機能を選ぶリンクは、順に <code>/first-pick</code>・<code>/counter-pick</code> の2つだけ</td><td><code>main</code> の中の <code>a</code> の <code>href</code> を、順の配列にして配列ごと比べる</td><td>03 SCR-01 アノテーション 1</td><td><span class="badge auto">自動</span></td><td></td></tr>
+    </table></div>
   </div>
 
   <!-- 7. テスト項目（ブラウザ・手動） -->
@@ -405,15 +422,16 @@
       <tr><td>T-7</td><td>フックの setter の細かい動き</td><td>次の3つは設計書から決まらないので、テストしていない: (a) 今と同じ値を setter に渡したときに <code>saveFilters</code> を呼ぶか (b) 1回の更新の中で2つの setter を続けて呼んだときの <code>saveFilters</code> の引数 (c) <code>isReady</code> が false のあいだに setter を呼んだとき。画面では、利用者の操作1回につき setter は1つで、操作は <code>isReady</code> の後なので、受け入れ条件には影響しない</td><td>設計書に書き足してテストする</td><td>HK-12〜17</td><td>2026-11-28 採用（テストしない）。設計書には書かない</td></tr>
       <tr><td>T-8</td><td>03 5.3 の「画面にエラーを表示しない」の判定</td><td>自動テストでは、<code>role="alert"</code> の要素が 0個で、画面の文字に「エラー・失敗・できません・error・failed」がないことで判定する。理由: エラーの表示の形が設計書にないため。API が成功する条件でだけ使うので、API の失敗の表示とは混ざらない</td><td>エラーの表示の形（文言・role）を設計書に書く</td><td>FP-05・14・15、CP-05・15・16</td><td>2026-11-28 採用。テストの判定のままにし、設計書には書かない</td></tr>
       <tr><td>T-9</td><td>カウンターピック画面を開いたときの API の回数</td><td><code>/api/champions</code> は、相手チャンピオンの選択肢のための1回だけ（05 の 3章）。相手を選ぶ前に <code>/api/counter</code> は呼ばない（03 5.1: 相手は未選択で始まる）。相手を選んだ後の <code>/api/champions</code> の回数（FR-14 の概要のための呼び出しなど）は判定しない</td><td>—</td><td>CP-01・02・13</td><td>2026-11-28 採用。03 v1.3.4 の 5.4</td></tr>
+      <tr><td>T-10</td><td>トップページの「現在の設定」の部品の探し方</td><td>名前が「現在の設定」の <code>role="group"</code> を探し、中の <code>span</code> の文字を表示の順に読む。理由: 値の並び（リージョン・パッチ・ランク帯）を配列ごと比べると、余分な値や順序の違いも NG にできるため</td><td>値ごとに <code>data-testid</code> を付ける</td><td>TP-01〜07</td><td>2026-12-13 確定（自動進行モード）。03 v1.4.0 の 5.5</td></tr>
     </table>
     <h3>設計書の食い違い・抜け（気づいた点）</h3>
     <table>
       <tr><th style="width:50px">No.</th><th>内容</th><th style="width:340px">テストでの扱い</th></tr>
-      <tr><td>G-1</td><td>地域の選択肢: 01 FR-05 は「JP / KR / NA / EUW」の4つ、03 5.1 と <code>lib/constants.ts</code> の <code>REGIONS</code> は EUNE を含む5つ。01 FR-08 (4) の「選択肢にない」が、画面の選択肢と許可値（5つ）のどちらを指すかが決まらない</td><td>03 5.1 の許可値（5つ）で判定する。EUNE は使える値として扱う（FS-04・20・27・30、HK-13）</td></tr>
+      <tr><td>G-1</td><td>地域の選択肢: 01 FR-05 は「JP / KR / NA / EUW」の4つ、03 5.1 と <code>lib/constants.ts</code> の <code>REGIONS</code> は EUNE を含む5つ。01 FR-08 (4) の「選択肢にない」が、画面の選択肢と許可値（5つ）のどちらを指すかが決まらない</td><td>03 5.1 の許可値（5つ）で判定する。EUNE は使える値として扱う（FS-04・20・27・30、HK-13）。01 v1.10.1 で FR-05 を5つにして解消（2026-12-13）</td></tr>
       <tr><td>G-2</td><td>03 5.4 の2つ目は「パッチが決まった後に <code>/api/champions</code> を呼ぶ」とだけ書き、<code>/api/counter</code> と、<code>/api/patches</code> を呼ぶ時期（<code>isReady</code> の前でもよいか）に触れていない</td><td><code>/api/patches</code> の時期と回数は判定しない。<code>/api/counter</code> は、相手を選んだ後の1回のクエリを判定する（CP-03・15）</td></tr>
       <tr><td>G-3</td><td><code>/api/patches</code> が空の配列を返すとき・失敗したときの、保存値の扱いと画面の動きが 03 にない</td><td>画面の動きは 03 v1.3.0 の 6章で決まった（FP-16・17、CP-17・18）。このとき保存値は読むだけで、書き換えない（保存するのは利用者が変えたときだけ。03 5.2）</td></tr>
       <tr><td>G-4</td><td>2つのタブで同時に開いているとき、片方で変えた値をもう片方に反映するかが 03 にない（5.2 は「読み込むのは画面を開いたときに1回」）</td><td>反映しないものとして、テストしていない。後から変えたタブの3項目が保存値になる（2026-11-28 に「反映しない」で確定。03 v1.3.4 の 5.2）</td></tr>
-      <tr><td>G-5</td><td>03 2章（SCR-01）と 3章・4章のモックアップのランク帯は Diamond+ で、01 FR-04 の既定値 Platinum+ と合っていない。SCR-01 の「現在の設定」は覚えた値とも連動しない（未確定事項 U-06 で「今回は変えない」）</td><td>既定値は 01 FR-04・03 5.1 の <code>platinum_plus</code> で判定する。SCR-01 は対象外（1章）</td></tr>
+      <tr><td>G-5</td><td>03 2章（SCR-01）と 3章・4章のモックアップのランク帯は Diamond+ で、01 FR-04 の既定値 Platinum+ と合っていない。SCR-01 の「現在の設定」は覚えた値とも連動しない（未確定事項 U-06 で「今回は変えない」）</td><td>既定値は 01 FR-04・03 5.1 の <code>platinum_plus</code> で判定する。03 v1.4.0 でモックアップを Platinum+ にそろえ、SCR-01 の「現在の設定」を覚えた値に連動させて解消（2026-12-13。TP-01〜08）</td></tr>
     </table>
   </div>
 
@@ -465,6 +483,13 @@
       <tr><td>B-an</td><td>スクリプトの、ディスクに書かれるのを待つ上限を 100ミリ秒にする（書かれる前に時間切れになる）</td><td>BR-08（前提のディスクへの書き込み）</td><td>2026-12-03 NG（BR-08 の「前提: 終了する前に、保存値がプロフィールのフォルダに書かれている」だけ。開発機では、待たずに終了しても起動し直した後に残ったので、ほかの確認は合格）</td></tr>
       <tr><td>B-ao</td><td><code>loadFilters</code> が、保存値のレーンを読み込まない（リージョンとランク帯は読み込む）</td><td>BR-08（起動し直した後の画面・クエリ）</td><td>2026-12-03 NG（BR-08 の起動し直した後の画面〔レーンが TOP〕・クエリ。保存値の確認は合格。BR-01〜04・07 も NG）</td></tr>
       <tr><td>B-ap</td><td>スクリプトで、前の Chrome を確かめる相手（<code>firstBrowser</code>）を <code>null</code> にする（確かめられない場合）</td><td>BR-08（前提の Chrome の終了）</td><td>2026-12-03 NG（BR-08 の「前提: 前の Chrome が終了している」だけ）</td></tr>
+      <tr><td>B-aq</td><td><code>CurrentSettings</code> が、<code>isReady</code> を見ずにリージョン・ランク帯を出す</td><td>TP-07</td><td>2026-12-13 NG（TP-07 だけ）</td></tr>
+      <tr><td>B-ar</td><td><code>CurrentSettings</code> が、一覧の先頭でなく末尾のパッチを出す</td><td>TP-01〜03</td><td>2026-12-13 NG（TP-01〜03）</td></tr>
+      <tr><td>B-as</td><td><code>CurrentSettings</code> が、開いたときに <code>localStorage</code> に書き込む</td><td>TP-06</td><td>2026-12-13 NG（TP-06 の3とおり）</td></tr>
+      <tr><td>B-at</td><td>ランク帯を、固定の文字「Diamond+」にする</td><td>TP-01・02・04・05</td><td>2026-12-13 NG（TP-01・02・04・05（TP-03 は、保存値が Diamond+ なので NG にならない））</td></tr>
+      <tr><td>B-au</td><td>パッチを取得できないときに「エラー」と出す</td><td>TP-04</td><td>2026-12-13 NG（TP-04 だけ）</td></tr>
+      <tr><td>B-av</td><td>リージョンを、固定の文字「JP」にする</td><td>TP-02・04</td><td>2026-12-13 NG（TP-02・04）</td></tr>
+      <tr><td>B-aw</td><td><code>CurrentSettings</code> が <code>/api/champions</code> も呼ぶ</td><td>TP-06</td><td>2026-12-13 NG（TP-06 の3とおり）</td></tr>
     </table>
   </div>
 
