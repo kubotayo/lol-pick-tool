@@ -164,7 +164,8 @@
   <h1>画面設計・画面遷移図</h1>
   <div class="meta-grid">
     <div class="meta-item"><div class="label">作成日</div><div class="value">2026-10-14</div></div>
-    <div class="meta-item"><div class="label">バージョン</div><div class="value">1.3.4</div></div>
+    <div class="meta-item"><div class="label">バージョン</div><div class="value">1.4.0</div></div>
+    <div class="meta-item"><div class="label">更新内容 (1.4.0)</div><div class="value">2026-12-13 SCR-01 の「現在の設定」を、覚えたリージョン・ランク帯（5章）と最新のパッチを表示する仕様にした（今までは固定の文字 <code>JP / Patch 14.21 / Diamond+</code> で、覚えた条件とも既定値とも連動していなかった）。5.5 に <code>components/CurrentSettings.tsx</code>。SCR-01〜04 のモックアップのランク帯を、既定値の Platinum+ にそろえ（今までは Diamond+ で、01 FR-04 と合っていなかった）、SCR-02 のリージョンの選択肢を5つにした</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.3.4)</div><div class="value">2026-11-28 5.2〜5.4 に、確定した細部を追記（PR #42 の未確定事項 U-08・U-11 をユーザーが仮決めのまま採用。07 の 8章 T-1・T-2・T-4・T-5・T-9 と G-4。動きの変更はない）</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.3.3)</div><div class="value">2026-11-28 SCR-03/04 のアノテーション 5 に、カウンターデータがないときの文言と、<code>/api/counter</code> に <code>min_games</code> を渡さないことを追記（PR #42 の確認でのユーザーの指示。実装は、ランク帯に関係なく「試合数200未満」と表示していた）。最低試合数に「全体」の値を追記</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.3.2)</div><div class="value">2026-11-27 6章を訂正（再レビューの指摘から）: <code>useApiList</code> は、<code>url</code> が変わる・<code>null</code> になるときに前の結果を捨てる（v1.3.1 は「同じ <code>url</code> に戻ると前の結果をすぐ返す。2画面では通らない」としていたが、カウンターピックで相手を選び直すと通り、取り直すあいだ前回の失敗の文言が出るため）。選ばれているレーンの押し直しでは、相手の選択は外れない</div></div>
@@ -298,7 +299,7 @@
             <div style="display:flex; gap:16px; justify-content:center; align-items:center;">
               <span style="color:#4ade80; font-size:12px;">● JP</span>
               <span style="color:#9ca3af; font-size:12px;">Patch 14.21</span>
-              <span style="color:#9ca3af; font-size:12px;">Diamond+</span>
+              <span style="color:#9ca3af; font-size:12px;">Platinum+</span>
             </div>
           </div>
         </div>
@@ -311,7 +312,7 @@
         </div>
         <div class="annotation-item">
           <div class="ann-num">2</div>
-          <div class="ann-text">現在の設定プレビュー：デフォルト設定（地域/パッチ/ランク帯）を下部に常時表示。</div>
+          <div class="ann-text">現在の設定：リージョン・最新のパッチ・ランク帯を下部に表示する（<code>components/CurrentSettings.tsx</code>）。<br>・リージョンとランク帯は、覚えた値（5章。保存値がない・使えない項目は既定値の JP・Platinum+）。ランク帯は画面に出す名前（全体 / Platinum+ / Diamond+ / Master+）で出す。レーンは出さない。保存値を読み終えるまでは、リージョンとランク帯を出さない（既定値を出してから覚えた値に入れ替わると、ちらついて見えるため）<br>・パッチは「Patch 」に続けて、<code>/api/patches</code> が返す一覧の先頭（最新）。読み込み中・取得できない・一覧が空のときは「Patch -」。このとき、エラーの文言は出さない（機能の入口の画面で、先へ進めば各画面が 6章の文言を出すため）<br>・この画面は保存値を読むだけで、書き換えない。呼ぶ API は <code>/api/patches</code> の1回だけ</div>
         </div>
         <div class="annotation-item">
           <div class="ann-num">3</div>
@@ -342,9 +343,9 @@
         </div>
         <div class="filter-bar">
           <span class="filter-label">リージョン</span>
-          <select class="filter-select"><option>JP</option><option>KR</option><option>NA</option></select>
+          <select class="filter-select"><option>JP</option><option>KR</option><option>NA</option><option>EUW</option><option>EUNE</option></select>
           <span class="filter-label">ランク帯</span>
-          <select class="filter-select"><option>Diamond+</option><option>Platinum+</option><option>Master+</option></select>
+          <select class="filter-select"><option>Platinum+</option><option>全体</option><option>Diamond+</option><option>Master+</option></select>
           <span class="filter-label">パッチ</span>
           <select class="filter-select"><option>14.21 (最新)</option><option>14.20</option></select>
         </div>
@@ -469,7 +470,7 @@
           <span class="filter-label">リージョン</span>
           <select class="filter-select"><option>JP</option></select>
           <span class="filter-label">ランク帯</span>
-          <select class="filter-select"><option>Diamond+</option></select>
+          <select class="filter-select"><option>Platinum+</option></select>
           <span class="filter-label">パッチ</span>
           <select class="filter-select"><option>14.21 (最新)</option></select>
         </div>
@@ -590,7 +591,7 @@
       <div class="section-num">5</div>
       <h2>絞り込み条件の保存（01 FR-08）</h2>
     </div>
-    <p style="font-size:13px; margin-bottom:10px;">対象の画面は SCR-02（先出しピック）と SCR-03/04（カウンターピック）。2つの画面は同じ保存値を共有する。</p>
+    <p style="font-size:13px; margin-bottom:10px;">対象の画面は SCR-02（先出しピック）と SCR-03/04（カウンターピック）。2つの画面は同じ保存値を共有する。SCR-01（トップページ）は、同じ保存値のリージョンとランク帯を読んで表示するだけで、保存はしない（2章のアノテーション 2）。</p>
 
     <h3 style="font-size:14px; margin:14px 0 6px;">5.1 保存する項目</h3>
     <table>
@@ -639,6 +640,7 @@
       <tr><td><code>lib/filterStorage.ts</code></td><td><code>FILTER_STORAGE_KEY</code>（<code>'lol-pick-tool:filters'</code>）<br><code>interface Filters { lane: Lane; region: Region; tier: Tier }</code><br><code>interface SavedFilters { lane?: Lane; region?: Region; tier?: Tier }</code><br><code>loadFilters(): SavedFilters</code><br><code>saveFilters(filters: Filters): void</code></td><td><code>loadFilters</code> は 5.3 のとおりに確かめ、使える項目だけを持つオブジェクトを返す（使えない項目はプロパティを持たない。全部使えなければ <code>{}</code>）。例外を投げない。<br><code>saveFilters</code> は 5.2 の形式で書き込む。例外を投げない</td></tr>
       <tr><td><code>lib/useSavedFilters.ts</code></td><td><code>useSavedFilters(defaults: Filters): SavedFiltersState</code><br><code>interface SavedFiltersState</code>: <code>{ lane, region, tier, setLane, setRegion, setTier, isReady }</code></td><td>最初の描画では <code>defaults</code> の値と <code>isReady: false</code> を返す。マウントの直後に <code>loadFilters</code> を1回呼び、使える項目を <code>defaults</code> に上書きした値と <code>isReady: true</code> を返す。<code>setLane</code>・<code>setRegion</code>・<code>setTier</code> は、値を変え、変えた後の3項目を <code>saveFilters</code> に渡す。<code>isReady</code> が <code>true</code> になっただけでは <code>saveFilters</code> を呼ばない</td></tr>
       <tr><td><code>app/first-pick/page.tsx</code><br><code>app/counter-pick/page.tsx</code></td><td>—</td><td><code>useSavedFilters</code> を使う。<code>defaults</code> は 5.1 の既定値。<code>isReady</code> が <code>false</code> のあいだは 5.4 のとおり API を呼ばない</td></tr>
+      <tr><td><code>components/CurrentSettings.tsx</code>（<code>app/page.tsx</code> が使う）</td><td>—</td><td>SCR-01 の「現在の設定」。<code>useSavedFilters</code> の <code>region</code>・<code>tier</code>・<code>isReady</code> だけを使い、setter は呼ばない。パッチは <code>useApiList</code> で <code>/api/patches</code> を読む。名前が「現在の設定」の <code>role="group"</code>（見えている見出しを <code>aria-labelledby</code> で名前にする）の中に、値を <code>span</code> で並べる</td></tr>
     </table>
   </div>
 
