@@ -5,7 +5,8 @@ import { collectMatches } from './collector';
 import type { RiotClient } from './riotClient';
 
 // 偽の Riot API: 各段階は1ページ目だけにプレイヤーがいて、2ページ目は空
-function makeClient(options: { failPages?: number } = {}) {
+// secondPage を渡すと、その段階（例: 'DIAMOND-I'）だけ2ページ目にもプレイヤー（`<段階>-p2`）がいて、3ページ目は空
+function makeClient(options: { failPages?: number; secondPage?: string } = {}) {
   let failures = options.failPages ?? 0;
   return {
     getApexLeague: vi.fn(async (_queue: string, tier: string) => ({
@@ -14,6 +15,9 @@ function makeClient(options: { failPages?: number } = {}) {
     })),
     getLeagueEntries: vi.fn(async (_queue: string, tier: string, division: string, page: number) => {
       if (failures > 0) { failures--; throw new Error('500'); }
+      if (page === 2 && options.secondPage === `${tier}-${division}`) {
+        return [{ puuid: `${tier}-${division}-p2`, tier, rank: division, leaguePoints: 10 }];
+      }
       if (page > 1) return [];
       return [{ puuid: `${tier}-${division}`, tier, rank: division, leaguePoints: 10 }];
     }),
@@ -33,10 +37,18 @@ describe('buildRoster', () => {
   });
 
   it('1ページの取得に失敗しても、次のページから続ける', async () => {
-    const roster = await buildRoster(makeClient({ failPages: 1 }));
+    const client = makeClient({ failPages: 1, secondPage: 'DIAMOND-I' });
+    const roster = await buildRoster(client);
     // DIAMOND I の1ページ目だけが抜ける
     expect(roster.has('DIAMOND-I')).toBe(false);
+    // 失敗した段階の残り（2ページ目）を飛ばさずに取りに行く。段階ごと飛ばす作りなら、このプレイヤーは入らない
+    expect(roster.has('DIAMOND-I-p2')).toBe(true);
+    expect(vi.mocked(client.getLeagueEntries).mock.calls.slice(0, 3).map(c => c.slice(1))).toEqual([
+      ['DIAMOND', 'I', 1], ['DIAMOND', 'I', 2], ['DIAMOND', 'I', 3],
+    ]);
+    // その後の段階も続ける
     expect(roster.has('DIAMOND-II')).toBe(true);
+    expect(roster.size).toBe(1 + 3 * 4); // DIAMOND I の1ページ目の1人が抜け、2ページ目の1人が入る
   });
 
   it('取得の失敗が20回を超えたら中止する', async () => {

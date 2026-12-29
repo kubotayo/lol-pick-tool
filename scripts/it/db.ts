@@ -153,8 +153,12 @@ async function main() {
     const { error } = await apply(admin, { champion: [champ(1, 'all', 1, 1), champ(9999, 'all', 1, 1)], matchIds: ['IT_07'] });
     const after = await snapshot();
     // processed_matches と champion 1 の行を書いた後に外部キー違反（23503）になるので、書き込んだ後の取り消しを確かめられる
-    record('DB-07', error?.code === '23503' && before === after,
-      `error=${error?.code} ${error?.message ?? 'なし'} 変化なし=${before === after}`);
+    // 23503 はほかの外部キー（counter_stats・item_build_stats など）の違反でも出るので、
+    // champion_stats の champion_id の制約であることと、違反した値が 9999 であることまで確かめる
+    const isChampionFk = /"champion_stats_champion_id_fkey"/.test(error?.message ?? '');
+    const isMissing9999 = /\(champion_id\)=\(9999\)/.test(error?.details ?? '');
+    record('DB-07', error?.code === '23503' && isChampionFk && isMissing9999 && before === after,
+      `error=${error?.code} ${error?.message ?? 'なし'} details=${error?.details ?? 'なし'} 変化なし=${before === after}`);
   }
 
   // DB-08（バッチと同じ getProcessedMatchIds を使う）
