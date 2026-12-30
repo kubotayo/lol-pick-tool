@@ -228,6 +228,7 @@ describe('applyBatchResult のやり直し（時間の上限で取り消され�
     const agg = createAggregationResult();
     aggregateMatch(makeMatch(), '16.21', 'JP', ['all'], agg);
     const writer = createChunkWriter('16.21', 'JP');
+    // 待ちの途中（まだ終わっていないこと）を見るため、await せずに結果だけ受け取る
     let settled: 'ok' | Error | null = null;
     const promise = writer.write(agg, ['m1', 'm2']).then(() => { settled = 'ok'; }, (e: Error) => { settled = e; });
     return { writer, promise, settled: () => settled };
