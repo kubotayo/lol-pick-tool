@@ -1,10 +1,16 @@
 import { supabase } from './supabase';
 import type { AggregationMap, AggregationResult } from './aggregator';
+import { sleep } from './utils';
 
 // item_build_stats には書き込まない（2026-11-11 にユーザーの判断。02 ステップ6）
 // アイテムビルドを使う機能（要件・画面・API）がまだなく、1パッチで 500MB を超えるおそれがあるため（06 の未決事項 Q-9）
 // 使う機能を作るときに、容量とあわせて設計し直す。集計の仕組み（aggregator）と表はそのまま残す
 export const WRITE_ITEM_BUILDS = false;
+
+// 書き込みが API の時間の上限（8秒）で取り消されたとき（SQLSTATE 57014）に、やり直す前に待つ時間。要素の数がやり直す回数（02 ステップ6）
+// 取り消された書き込みは何も残さず、やり直しが二重になっても apply_batch_result が処理済みの試合として弾くので、二重には加算されない
+export const WRITE_TIMEOUT_RETRY_WAITS_MS = [10_000, 30_000];
+const STATEMENT_TIMEOUT_SQLSTATE = '57014';
 
 // Supabase（PostgREST）は1回の SELECT で最大1000件までしか返さないため、ページ単位で取得する
 const SELECT_PAGE_SIZE = 1000;
@@ -60,6 +66,7 @@ export function buildItemRows(map: AggregationMap) {
  * - 各行は自分の rank_tier を持つ（1試合が複数のランク帯に加算されるため）
  * - 集計3テーブルは既存値に加算し、processed_matches に試合IDを記録する
  * - すべて1トランザクション。処理済みの試合が含まれていたらエラーになり、何も書き込まれない
+ * - 時間の上限で取り消されたときだけ、待ってからやり直す（WRITE_TIMEOUT_RETRY_WAITS_MS）。ほかのエラーはやり直さない
  */
 export async function applyBatchResult(
   aggregation: AggregationResult,
@@ -71,15 +78,22 @@ export async function applyBatchResult(
   const counterRows  = buildCounterRows(aggregation.counterStats);
   const itemRows     = WRITE_ITEM_BUILDS ? buildItemRows(aggregation.itemBuildStats) : [];
 
-  const { error } = await supabase.rpc('apply_batch_result', {
-    p_patch:         patch,
-    p_region:        region,
-    p_champion_rows: championRows,
-    p_counter_rows:  counterRows,
-    p_item_rows:     itemRows,
-    p_match_ids:     matchIds,
-  });
-  if (error) throw new Error(`[apply_batch_result] 書き込み失敗: ${error.message}`);
+  for (let attempt = 0; ; attempt++) {
+    const { error } = await supabase.rpc('apply_batch_result', {
+      p_patch:         patch,
+      p_region:        region,
+      p_champion_rows: championRows,
+      p_counter_rows:  counterRows,
+      p_item_rows:     itemRows,
+      p_match_ids:     matchIds,
+    });
+    if (!error) break;
+
+    const waitMs = error.code === STATEMENT_TIMEOUT_SQLSTATE ? WRITE_TIMEOUT_RETRY_WAITS_MS[attempt] : undefined;
+    if (waitMs === undefined) throw new Error(`[apply_batch_result] 書き込み失敗: ${error.message}`);
+    console.warn(`[apply_batch_result] 書き込みが時間の上限で取り消されたため、${waitMs / 1000}秒後にやり直します（やり直し ${attempt + 1}回目）: ${error.message}`);
+    await sleep(waitMs);
+  }
 
   return {
     championRows: championRows.length,

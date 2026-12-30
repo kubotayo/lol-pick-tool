@@ -19,8 +19,8 @@ const SEED_PLAYERS_PER_TIER = 5;
 // 1プレイヤーあたりの試合取得数
 const MATCHES_PER_PLAYER = 20;
 // この試合数ごとに DB に書き込む。1回の書き込みを API の時間の上限（8秒）に収めるため
-// （1回の書き込みは 500試合で約2秒、6,000試合では約9秒かかった。2026-11-10 にローカルで計測）
-const WRITE_EVERY_MATCHES = 500;
+// （本番では、500試合の書き込みが 2026-12 に約6〜9秒かかり、上限を超えて失敗した回があった。02 ステップ6）
+const WRITE_EVERY_MATCHES = 250;
 
 const STOP_REASON_LABEL: Record<StopReason | 'queue_empty', string> = {
   time_limit:  '時間上限に達した',
