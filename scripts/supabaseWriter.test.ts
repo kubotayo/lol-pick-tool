@@ -8,7 +8,7 @@ const db = vi.hoisted(() => ({
   eqColumns:   [] as string[],
   rpcCalls:    [] as Array<{ fn: string; args: Record<string, unknown> }>,
   archiveResults: [] as number[],
-  rpcErrors:   [] as Array<string | null>, // rpc の呼び出しごとのエラー（null なら成功）
+  rpcErrors:   [] as Array<string | { message: string; code: string } | null>, // rpc の呼び出しごとのエラー（null なら成功。文字列は code のないエラー）
   // collection_logs の偽物: 読み取りが返す行・エラー、読み取りの条件、書き込みの内容・エラー
   logRows:        [] as Array<{ match_ids_start_time: unknown }>,
   logSelectError: null as string | null,
@@ -22,7 +22,7 @@ vi.mock('./supabase', () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       db.rpcCalls.push({ fn, args });
       const err = db.rpcErrors.shift();
-      if (err) return { data: null, error: { message: err } };
+      if (err) return { data: null, error: typeof err === 'string' ? { message: err } : err };
       return { data: fn === 'archive_old_patches' ? (db.archiveResults.shift() ?? 0) : null, error: null };
     },
     from: (table: string) => {
@@ -219,6 +219,96 @@ describe('applyBatchResult', () => {
     expect((args.p_champion_rows as unknown[]).length).toBeGreaterThan(0);
     expect((args.p_counter_rows as unknown[]).length).toBeGreaterThan(0);
     expect(counts.itemRows).toBe(0);
+  });
+});
+
+describe('applyBatchResult のやり直し（時間の上限で取り消されたとき）', () => {
+  const TIMEOUT = { message: 'canceling statement due to statement timeout', code: '57014' };
+  const run = () => {
+    const agg = createAggregationResult();
+    aggregateMatch(makeMatch(), '16.21', 'JP', ['all'], agg);
+    const writer = createChunkWriter('16.21', 'JP');
+    // 待ちの途中（まだ終わっていないこと）を見るため、await せずに結果だけ受け取る
+    let settled: 'ok' | Error | null = null;
+    const promise = writer.write(agg, ['m1', 'm2']).then(() => { settled = 'ok'; }, (e: Error) => { settled = e; });
+    return { writer, promise, settled: () => settled };
+  };
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    db.rpcCalls = [];
+    db.rpcErrors = [];
+    vi.useFakeTimers();
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  // LOG-16
+  it('1回目が時間の上限で取り消されたら、10秒待って同じ内容でやり直し、成功した試合を1回だけ数える', async () => {
+    db.rpcErrors = [TIMEOUT, null];
+    const { writer, promise, settled } = run();
+
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(db.rpcCalls).toHaveLength(1);
+    expect(settled()).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await promise;
+
+    expect(settled()).toBe('ok');
+    expect(db.rpcCalls).toHaveLength(2);
+    expect(db.rpcCalls[1]).toEqual(db.rpcCalls[0]);
+    expect(db.rpcCalls[0].args.p_match_ids).toEqual(['m1', 'm2']);
+    expect(writer.written()).toBe(2);
+    expect(warn.mock.calls.map((c: unknown[]) => c[0])).toEqual([
+      '[apply_batch_result] 書き込みが時間の上限で取り消されたため、10秒後にやり直します（やり直し 1回目）: canceling statement due to statement timeout',
+    ]);
+  });
+
+  // LOG-17
+  it('3回続けて取り消されたら、10秒・30秒待ってやり直した後、書き込み失敗のエラーにする', async () => {
+    db.rpcErrors = [TIMEOUT, TIMEOUT, TIMEOUT];
+    const { writer, promise, settled } = run();
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(db.rpcCalls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(db.rpcCalls).toHaveLength(2);
+    expect(settled()).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await promise;
+
+    expect(db.rpcCalls).toHaveLength(3);
+    const error = settled() as unknown;
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe('[apply_batch_result] 書き込み失敗: canceling statement due to statement timeout');
+    expect(writer.written()).toBe(0);
+    expect(warn.mock.calls.map((c: unknown[]) => c[0])).toEqual([
+      '[apply_batch_result] 書き込みが時間の上限で取り消されたため、10秒後にやり直します（やり直し 1回目）: canceling statement due to statement timeout',
+      '[apply_batch_result] 書き込みが時間の上限で取り消されたため、30秒後にやり直します（やり直し 2回目）: canceling statement due to statement timeout',
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  // LOG-18
+  it.each([
+    ['ほかの SQLSTATE（主キーの重複 23505）', { message: 'duplicate key value violates unique constraint "processed_matches_pkey"', code: '23505' }],
+    ['ロックの時間切れ（55P03）', { message: 'canceling statement due to lock timeout', code: '55P03' }],
+    ['code のないエラー', 'connection refused'],
+  ])('時間の上限ではないエラー（%s）は、やり直さずにすぐ書き込み失敗にする', async (_name, err) => {
+    db.rpcErrors = [err, null];
+    const { writer, promise, settled } = run();
+
+    await vi.advanceTimersByTimeAsync(0);
+    await promise;
+
+    const message = typeof err === 'string' ? err : err.message;
+    expect((settled() as unknown as Error).message).toBe(`[apply_batch_result] 書き込み失敗: ${message}`);
+    expect(db.rpcCalls).toHaveLength(1);
+    expect(writer.written()).toBe(0);
+    expect(warn).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

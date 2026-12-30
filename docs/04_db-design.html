@@ -97,9 +97,10 @@
   <h1>DB設計図</h1>
   <div class="meta-grid">
     <div class="meta-item"><div class="label">作成日</div><div class="value">2026-10-14</div></div>
-    <div class="meta-item"><div class="label">バージョン</div><div class="value">1.10.0</div></div>
+    <div class="meta-item"><div class="label">バージョン</div><div class="value">1.10.1</div></div>
     <div class="meta-item"><div class="label">DB</div><div class="value">PostgreSQL (Supabase)</div></div>
     <div class="meta-item"><div class="label">テーブル数</div><div class="value">6テーブル + 関数2個（apply_batch_result・archive_old_patches）</div></div>
+    <div class="meta-item"><div class="label">更新内容 (1.10.1)</div><div class="value">2026-12-30 apply_batch_result を呼ぶ間隔を、02 v1.15.0 に合わせた（500試合ごと → 250試合ごと）。「apply_batch_result のエラー」に、時間の上限で取り消されたとき（57014）を足した。DDL・テーブルの変更はない</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.10.0)</div><div class="value">2026-11-30 collection_logs に match_ids_start_time を追加（007 マイグレーション）。バッチが覚えた「試合ID一覧を絞る時刻」を残し、同じパッチ・リージョンの次の実行が読む（02 v1.13.0 のステップ5。ユーザーの判断: 実行のたびに覚え直さず、DB に持つ）</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.5.0)</div><div class="value">Riot API の値からの変換ルール（lane・region・patch）・平均ランクによる rank_tier 判定・apply_batch_result の rank_tier を行ごとに変更・collection_logs.rank_tier を TEXT に</div></div>
     <div class="meta-item"><div class="label">更新内容 (1.9.0)</div><div class="value">2026-11-10 archive_old_patches 関数と idx_item_build_patch を追加（006 マイグレーション）。collection_logs.matches_collected は失敗時も書き込み済みの数を記録。apply_batch_result は500試合ごとに呼ぶ。勝者が1チームでない試合を対象外に追加。archive_old_patches は今のパッチより古いものをすべて消す（直前のパッチも含む）。バッチは item_build_stats に書き込まない</div></div>
@@ -663,8 +664,9 @@
           処理済みの試合を含む: <code>RAISE EXCEPTION</code>（SQLSTATE <code>P0001</code>）。メッセージは「処理済みの試合が N 件含まれています（バッチの同時実行の可能性）。例: …」。書き込む前に止まる<br>
           champions にない champion_id を含む: 外部キー違反（<code>23503</code>）。processed_matches などを書いた後に起きるが、1トランザクションなので全体が取り消される<br>
           同時実行で同じ試合IDが後から入った: processed_matches の主キー違反（<code>23505</code>）で全体が取り消される<br>
-          バッチは500試合ごとにこの関数を呼ぶ（v1.9.0。02 ステップ6）。全体が取り消されるのは、その1回の呼び出しの分だけ<br>
-          バッチはどのエラーも「[apply_batch_result] 書き込み失敗: &lt;メッセージ&gt;」としてエラー終了する（02「エラー時の動き」）
+          バッチは250試合ごとにこの関数を呼ぶ（02 ステップ6）。全体が取り消されるのは、その1回の呼び出しの分だけ<br>
+          時間の上限で取り消された: <code>57014</code>（メッセージは「canceling statement due to statement timeout」。API の時間の上限 8秒。全体が取り消される）。バッチは、このエラーのときだけ、2回までやり直す（02 ステップ6）<br>
+          バッチは、ほかのエラーと、やり直しても取り消されたときは、「[apply_batch_result] 書き込み失敗: &lt;メッセージ&gt;」としてエラー終了する（02「エラー時の動き」）
         </td>
       </tr>
     </table>
